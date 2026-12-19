@@ -131,10 +131,10 @@ SRC=/path/to/the/app/source          # the checkout you are running, or a git UR
 TASK="Follow the QA skill below EXACTLY.
 The running app is at: $APP
 The app source is at: $SRC
-Read the source to enumerate every backend route. That count is your coverage denominator.
+Review the code and inventory features, controls, and endpoints. Run the unit tests, live walkthrough, and automated UI and API suites before producing the report and coverage audit.
 Use HTTP for the API layer and the Playwright MCP browser for the UI layer.
 Requested model selector: claude-haiku-5-5
-Write test-plan.json first, then findings.json and coverage.json here, screenshot each bug, then build the Stage 6 report.
+Use the helper scripts in /path/to/ai-qa-engineer for test execution, coverage, and the final report.
 
 ===== SKILL =====
 $SKILL"
@@ -166,6 +166,9 @@ One-shot is the intended mode.
 | `test-plan.json` | every test case: steps, expected result, risk, and the result once run |
 | `findings.json` | one entry per bug: steps, expected vs observed, API calls, screenshot path |
 | `coverage.json` | one row per backend route, with the result or why it could not be tested |
+| `unit-coverage.json` | line and branch coverage for each source project |
+| `results.json` | automated test results with evidence and recording paths |
+| `coverage-audit.json` | unit coverage, UI interactions, and endpoints reached and verified |
 | `bug-report-<timestamp>-<model>.html` | self-contained, screenshots embedded, opens with no server |
 
 The filename carries the timestamp and model so runs stay comparable.
@@ -205,7 +208,7 @@ For a run across several agents, `scripts/run-agent.sh` does what step 3 does by
 hand, plus a per-agent sandbox (see [SANDBOX-MACOS.md](SANDBOX-MACOS.md)).
 
 ```bash
-BASE_URL=http://localhost:3000 APP_NAME=conduit ./scripts/run-agent.sh claude
+BASE_URL=http://localhost:3000 APP_NAME=conduit ./scripts/run-agent.sh claude --source /path/to/app
 ```
 
 The full-site launcher reads model selections from [`scripts/models.env`](../scripts/models.env). Choose IDs supported by your CLI and account, and confirm the model actually served in the logs. Automatic selections and provider aliases are not immutable model versions. Harbor's eval comparison has its own portable defaults and environment overrides, documented in [HARBOR.md](HARBOR.md#compare-agents).

@@ -2,7 +2,7 @@
 # run-agent.sh — run one AI coding agent against a running app with the QA skill,
 # inside a macOS sandbox that blocks every credential except the agent's own.
 #
-#   usage: BASE_URL=http://localhost:3000 ./run-agent.sh <claude|codex|grok|kimi|deepseek|antigravity|copilot>
+#   usage: BASE_URL=http://localhost:3000 ./run-agent.sh <agent> [--source <checkout-or-url>] [--tests playwright]
 #
 # env:
 #   BASE_URL     the running app to test          (default http://localhost:3000)
@@ -13,6 +13,23 @@
 #   NO_SANDBOX=1 skip the sandbox (see docs/QUICKSTART.md)
 set -uo pipefail
 AGENT="${1:?usage: run-agent.sh <claude|codex|grok|kimi|deepseek|antigravity|copilot>}"
+shift
+APP_SOURCE=""
+TEST_FRAMEWORK=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --source) APP_SOURCE="${2:?--source requires a checkout path or Git URL}"; shift 2 ;;
+    --tests) TEST_FRAMEWORK="${2:?--tests requires playwright}"; shift 2 ;;
+    *) echo "unknown option: $1" >&2; exit 1 ;;
+  esac
+done
+case "$TEST_FRAMEWORK" in
+  ""|playwright) ;;
+  *) echo "--tests must be playwright" >&2; exit 1 ;;
+esac
+if [ -d "$APP_SOURCE" ]; then
+  APP_SOURCE="$(cd "$APP_SOURCE" && pwd)" || exit 1
+fi
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BASE_URL="${BASE_URL:-http://localhost:3000}"
 APP_NAME="${APP_NAME:-app}"
@@ -47,7 +64,8 @@ else
   MODEL_LABEL="copilot-auto"
 fi
 
-mkdir -p "$OUT_DIR"
+mkdir -p "$OUT_DIR" || exit 1
+OUT_DIR="$(cd "$OUT_DIR" && pwd)" || exit 1
 log(){ echo "[$(date +%H:%M:%S)] $AGENT: $*"; }
 
 # The app must already be up. A run against a dead app produces a confident empty report.
@@ -58,13 +76,21 @@ log "app up at $BASE_URL"
 # The skill is INLINED, not pointed at. A path is a file the agent may or may not read;
 # inlining makes every agent receive byte-identical instructions.
 SKILL="$(cat "$SKILL_FILE")"
+if [ -n "$APP_SOURCE" ]; then
+  SCOPE="Source checkout or Git URL: $APP_SOURCE
+Run all six stages, including unit tests, the live walkthrough, and automated Playwright UI and API integration tests. Run coverage-audit before rendering the final report."
+else
+  SCOPE="Run a URL-only walkthrough. Mark source-based coverage unknown."
+fi
+if [ -n "$TEST_FRAMEWORK" ]; then
+  SCOPE="$SCOPE
+Run the regression suite with $TEST_FRAMEWORK."
+fi
 TASK="Follow the QA skill below EXACTLY. Target the running app at BASE_URL: $BASE_URL
 Use plain HTTP for the API layer and the Playwright MCP browser for the UI layer.
 Requested model selector: $MODEL_LABEL (provider aliases and Auto may resolve to another model)
-FIND functional bugs (do not write or run regression specs; that is the optional later stage).
-Write test-plan.json before testing, then findings.json and coverage.json, in the current directory, in the shapes the skill describes -- capture a screenshot per bug and record the API calls as the skill requires.
-Then do the skill's Stage 6: build the single self-contained bug-report HTML, named with the timestamp and the model label \"$MODEL_LABEL\", for app \"$APP_NAME\".
-When test-plan.json, findings.json, coverage.json and the bug-report HTML are written, stop.
+$SCOPE
+Use the npm helpers in $REPO and put run artifacts in $OUT_DIR. Render the final bug report for \"$APP_NAME\" with the model label \"$MODEL_LABEL\" after all applicable stages finish.
 
 ===== SKILL =====
 $SKILL"
@@ -95,6 +121,10 @@ mkdir -p /tmp/pw; export PWTEST_SOCKETS_DIR=/tmp/pw
 log "run start ($MODEL_LABEL)"
 START=$(date +%s)
 cd "$OUT_DIR" || exit 1
+if [ -n "$APP_SOURCE" ] || [ -n "$TEST_FRAMEWORK" ]; then
+  RUN_MARKER="$(mktemp "$PWD/.qa-start.XXXXXX")" || exit 1
+  trap 'rm -f "$RUN_MARKER"' EXIT
+fi
 case "$AGENT" in
   claude)
     $SANDBOX claude -p "$TASK" --model "$MODEL" \
@@ -128,4 +158,22 @@ F=$([ -f "$OUT_DIR/findings.json" ] && echo yes || echo NO)
 C=$([ -f "$OUT_DIR/coverage.json" ] && echo yes || echo NO)
 R=$(ls "$OUT_DIR"/bug-report-*.html 2>/dev/null | tail -1)
 log "findings.json=$F coverage.json=$C report=${R:-NONE}"
+if [ "$AGENT_STATUS" -eq 0 ] && [ -n "${RUN_MARKER:-}" ]; then
+  required=(test-plan.json findings.json coverage.json results.json triage.json "${R:-bug-report.html}")
+  if [ -n "$APP_SOURCE" ]; then
+    required+=(ui-map.json api-surface.json unit-coverage.json coverage-audit.json)
+  fi
+  node --input-type=module - "$RUN_MARKER" "${required[@]}" <<'JS' || AGENT_STATUS=1
+import { statSync } from 'node:fs';
+const [, , marker, ...artifacts] = process.argv;
+const started = statSync(marker, { bigint: true }).mtimeNs;
+for (const file of artifacts) {
+  const stat = statSync(file, { bigint: true, throwIfNoEntry: false });
+  if (!stat?.isFile() || stat.mtimeNs <= started) {
+    console.error(`QA run incomplete: did not produce ${file}`);
+    process.exitCode = 1;
+  }
+}
+JS
+fi
 exit "$AGENT_STATUS"

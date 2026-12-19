@@ -3,14 +3,14 @@ import { chromium } from "playwright";
 import type { UiMap } from "./types.js";
 
 const DEFAULT_MAX_PAGES = 60;
-const DEFAULT_MAX_ELEMENTS = 60;
+const DEFAULT_MAX_ELEMENTS = 500;
 
 export interface CrawlOptions {
   authStatePath?: string | undefined;
   seedRoutes?: string[] | undefined;
   /** Stop after this many pages. Default 60. */
   maxPages?: number | undefined;
-  /** Record at most this many elements per page. Default 60. */
+  /** Record at most this many elements per page. Default 500. */
   maxElements?: number | undefined;
 }
 
@@ -29,7 +29,7 @@ export async function crawlUi(target: string, options: CrawlOptions = {}): Promi
     const request = response.request();
     const type = request.resourceType();
     if (type !== "xhr" && type !== "fetch") return;
-    if (!response.url().startsWith(origin)) return;
+    if (new URL(response.url()).origin !== origin) return;
     calls.push({
       method: request.method(),
       path: new URL(response.url()).pathname,
@@ -44,6 +44,7 @@ export async function crawlUi(target: string, options: CrawlOptions = {}): Promi
     ...(options.seedRoutes ?? []).map((r) => canonical(`${base}/#/${r.replace(/^[#/]+/, "")}`)),
   ];
   const pages: UiMap["pages"] = [];
+  const notes: string[] = [];
   const maxPages = options.maxPages ?? DEFAULT_MAX_PAGES;
   const maxElements = options.maxElements ?? DEFAULT_MAX_ELEMENTS;
 
@@ -56,31 +57,57 @@ export async function crawlUi(target: string, options: CrawlOptions = {}): Promi
     try {
       await page.goto(url, { waitUntil: "networkidle", timeout: 30_000 });
     } catch {
+      notes.push(`Could not load ${url} during the crawl.`);
       continue;
     }
 
     const elements = await page.evaluate((limit: number) => {
-      const nodes = document.querySelectorAll(
-        "button, a[href], input, select, textarea, [role=button], [role=link]",
-      );
-      return [...nodes].slice(0, limit).map((el) => ({
+      const selectors = {
+        forElement(el: Element): string {
+          const testId = el.getAttribute("data-testid");
+          if (testId) {
+            const selector = `[data-testid=${CSS.escape(testId)}]`;
+            if (document.querySelectorAll(selector).length === 1) return selector;
+          }
+          if (el.id) {
+            const selector = `#${CSS.escape(el.id)}`;
+            if (document.querySelectorAll(selector).length === 1) return selector;
+          }
+          const parent = el.parentElement;
+          if (!parent) return el.localName;
+          const siblings = [...parent.children].filter((child) => child.localName === el.localName);
+          const child = siblings.length === 1 ? el.localName : `${el.localName}:nth-of-type(${siblings.indexOf(el) + 1})`;
+          return `${selectors.forElement(parent)} > ${child}`;
+        },
+      };
+      const nodes = [...document.querySelectorAll(
+        'button, a[href], input:not([type=hidden]), select, textarea, [contenteditable=true], summary, ' +
+        ':is([role=button], [role=link], [role=checkbox], [role=radio], [role=switch], [role=combobox], ' +
+        '[role=listbox], [role=option], [role=textbox], [role=tab], [role=slider], [role=spinbutton], ' +
+        '[role=menuitem], [role=menuitemcheckbox], [role=menuitemradio])',
+      )].filter((el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility === "visible");
+      return { total: nodes.length, items: nodes.slice(0, limit).map((el) => ({
         role: el.getAttribute("role") ?? el.tagName.toLowerCase(),
         name:
-          el.getAttribute("aria-label") ??
-          el.getAttribute("placeholder") ??
+          el.getAttribute("aria-label") ||
+          Array.from((el as HTMLInputElement).labels ?? []).map((label) => label.textContent?.trim()).join(" ").trim() ||
+          el.getAttribute("placeholder") ||
           (el.textContent ?? "").trim().slice(0, 60),
-        selector: el.id !== "" ? `#${el.id}` : el.tagName.toLowerCase(),
-      }));
+        selector: selectors.forElement(el),
+      })) };
     }, maxElements);
 
-    pages.push({ url, title: await page.title(), elements, calls: dedupe(calls) });
+    if (elements.total > maxElements) notes.push(`${url} shows ${elements.total} controls. The crawl recorded ${maxElements}.`);
+    const pageUrl = canonical(page.url());
+    pages.push({ url: pageUrl, title: await page.title(), elements: elements.items, calls: dedupe(calls) });
 
     const links = await page.evaluate((o) => {
       const anchors = [...document.querySelectorAll("a[href]")];
       const hashRouted = anchors.some((a) => (a.getAttribute("href") ?? "").startsWith("#/"));
       const sameOrigin = anchors
-        .map((a) => (a as HTMLAnchorElement).href)
-        .filter((h) => h.startsWith(o));
+        .map((a) => URL.parse(a.getAttribute("href") ?? "", document.baseURI))
+        .filter((url) => url?.origin === o)
+        .map((url) => url!.href);
       const routed = [...document.querySelectorAll("[routerlink], [ng-reflect-router-link]")]
         .map((e) => e.getAttribute("routerlink") ?? e.getAttribute("ng-reflect-router-link") ?? "")
         .filter((r) => r.startsWith("/"))
@@ -95,7 +122,8 @@ export async function crawlUi(target: string, options: CrawlOptions = {}): Promi
   }
 
   await browser.close();
-  return { target, crawledAt: new Date().toISOString(), pages };
+  if (queue.some((url) => !seen.has(url))) notes.push(`The crawl stopped at the ${maxPages}-page limit.`);
+  return { target, crawledAt: new Date().toISOString(), pages, notes };
 }
 
 export function canonical(url: string): string {

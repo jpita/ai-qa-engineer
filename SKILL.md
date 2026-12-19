@@ -1,6 +1,6 @@
 ---
 name: ai-qa-engineer
-description: Test a running web app the way a QA engineer would and find FUNCTIONAL bugs — features that do the wrong thing, break, miscalculate, lose data, or handle errors badly. Reads the frontend and backend, maps every feature and route, writes a test plan, runs each case (happy path, negative path, edge cases, regression) against the running app, and reports only bugs reproduced with evidence. Not a security tool. Can also write Playwright or Cypress regression tests on request. Use when asked to test a web app, find bugs, write a test plan, write automated tests, or produce a QA report.
+description: Test a web app for functional bugs. When given its frontend and backend source, review the code, write and run unit tests, execute a browser and API test plan, then build and run a Playwright regression suite. Report bugs, test evidence, and measured coverage. A URL alone supports browser and API walkthroughs. Use for functional testing, bug reports, and regression suites.
 user-invocable: true
 ---
 
@@ -22,9 +22,9 @@ Think like a careful user and a careful tester, not an attacker.
 Get a feel for the whole application, not a sample. Coverage and thoroughness beat speed.
 
 - Read the whole codebase, frontend and backend. Enumerate every feature a user can reach and every backend route the server registers. That list is your denominator.
-- Exercise every feature and route against the running app. Reading the code is never enough on its own — a bug only counts if you reproduced it live.
+- Exercise every feature and route against the running app. A bug counts once a test reproduces it.
 - Account for everything. `coverage.json` has one row per route; a route you could not test is recorded with the reason, never dropped silently.
-- Finding a few bugs is not a reason to stop. Stop when the whole map is covered.
+- Account for every item in the map, with an execution result or a specific reason it was blocked.
 - If a request crashes the server, that is a finding. Note it, restart the instance, and keep going. A crash never ends the pass.
 
 ## What to test on every feature
@@ -59,7 +59,7 @@ Every agent in a run must have the SAME tools, or the comparison measures the se
 
 ## What you need to be told
 
-Two things. Either form works for each; the operator gives you whatever they have.
+Accept a running URL, a source checkout, or both.
 
 **The app under test.**
 - A URL that is already serving, or
@@ -67,19 +67,15 @@ Two things. Either form works for each; the operator gives you whatever they hav
 
 Confirm it responds before you test anything. Pointed at a dead app you will produce a confident empty report.
 
-**The source.**
+**The optional source.**
 - A local folder, or
 - a git URL. Clone it, then work from the clone.
 
-You must read the frontend and backend to enumerate every route the server registers. That count is your coverage denominator. With no source you cannot know what you missed, so say that plainly in the report and treat coverage as unknown.
+Run all six stages when the frontend and backend source are available. For a URL-only run, inventory and test what you can observe, skip the unit and regression stages unless regression tests were requested, and mark source-based coverage unknown. If only one part of the source is available, run the applicable stages and name the missing scope.
 
 Optionally a pull request URL, which aims the run at regression around that change.
 
-Optionally the test framework for Stage 7: `playwright` or `cypress` (for example `--tests cypress`). Naming a framework is a request for automated tests, so Stage 7 runs. When Stage 7 runs with no framework named:
-
-1. If the app's repo already has a `cypress.config.*` or a `playwright.config.*`, use that framework, so the tests fit the team's setup.
-2. If it has both or neither, use Playwright.
-3. Say in the report which framework you used and why.
+Use Playwright Test for automated UI and API tests. Reuse the app's Playwright setup when available. For a URL-only run, `--tests playwright` requests automated regression tests as well.
 
 Work in the current directory. Write the output files there.
 
@@ -89,13 +85,13 @@ The methodology is what matters, not the exact tool:
 
 - **API layer** — any HTTP client (`curl`, `fetch`).
 - **UI layer** — a real browser via Playwright MCP (required, see above).
-- **The `npm run *` helpers** (`crawl`, `coverage`, `run-specs`, `report`, `validate`, `bug-report`) live in this skill's own repo. `run-specs` runs Playwright tests only; for Cypress, run `npx cypress run` yourself. `cd` into it and run them: `npm run crawl -- --url <target>`. They are an OPTIONAL accelerator for the mechanical steps. If you prefer, do the same work by hand with HTTP and the browser. The output is identical.
+- Run the repository helpers from the directory containing this skill's `package.json`. Pass absolute paths for the target checkout, test specs, and output files. Use `crawl` to seed the UI inventory, `run-specs` to run Playwright Test, `coverage-audit` to calculate coverage, and `bug-report` to render the final HTML.
 
 ---
 
-## Stage 1 — Map the app
+## Stage 1 — Review the source and map the app
 
-Read the frontend and backend and produce two maps:
+Review frontend and backend business rules, rendering conditions, handlers, and persistence. Record suspected functional defects with their source location and expected behavior. Use them to choose unit tests and live cases. Build the inventory independently of the automated suite:
 
 - **Feature list** — every user-facing feature (register, login, create X, edit X, delete X, search, checkout, etc.) and the page it lives on.
 - **Route list** — every backend route the server registers. Read the entry file plus every handler. Enumerate ALL of them; the count is your denominator. A quick way to get the full count before reading handlers, adapt to the framework:
@@ -109,19 +105,21 @@ grep -rhoE '\.(get|post|put|patch|delete|all)\([^,)]*' <dir> \
 This is a starting number, not the answer. It over-counts chained calls and misses
 routes built dynamically. The real denominator comes from reading the route files.
 
-Also crawl the running UI: every page, its controls, and the API calls each page fires (method, path, status). Most apps are single-page apps, so follow hash routes (`#/x`) and `routerLink` targets, log in and crawl again for pages behind auth.
+Map controls from frontend source, including reusable components. Compare against the running UI across routes, authenticated roles, dialogs, and relevant feature states. Record a stable selector per control on each page. Prefer a unique test ID or element ID and scope repeated controls to a form or row pattern. Keep unreachable controls with known selectors in the inventory and list unresolved controls, inaccessible states, and crawl limits in `notes`. Capture the API calls each page fires (method, path, status) for discovery.
 
 Write `ui-map.json` (pages, elements, observed calls) and `api-surface.json` (one entry per route: method, path, what it does, required fields, the status codes the handler can really return, whether it needs auth). Do not invent a status code or a validation rule you did not read in the handler; leave it blank and note the gap.
 
-## Stage 2 — Coverage map
+## Stage 2 — Write and run unit tests
 
-Produce `coverage.json`: one row per backend route, saying which UI pages call it and which frontend files reference it. This is the denominator. Any observed call that matches no known route is either a route you missed or a third party — check before accepting it.
+Use the test runner and coverage tooling for each source project's stack. Add focused tests for business rules, validation, calculations, boundaries, and suspected defects. Derive expected results from the requirements and inputs. Write reusable tests in the test checkout and run them with isolated fixtures or test doubles. Collect line and branch coverage from the unit run and keep the runner's raw reports with the QA results. Include eligible source files the suite never imports if the coverage tool supports it.
+
+Write `unit-coverage.json` with `frontend` and `backend` entries. For an Istanbul JSON summary, use `{"command":"…","report":"relative/path/to/coverage-summary.json","format":"istanbul"}` and let the audit read its totals. For another format, include `lines` and `branches` with the runner's measured `covered` and `total` counts alongside `command` and `report`. If a component cannot produce coverage, use `{"blocked":"specific reason"}`. Leave a failing test for a confirmed defect and preserve its runner output.
 
 ## Stage 3 — Write the test plan
 
-Before you test anything, write `test-plan.json`. It is the list of test cases you will run, written the way a QA engineer writes one for a human tester.
+Before the live walkthrough, write `test-plan.json` so a person can execute each case from its setup, specific inputs, ordered steps, and expected outcome.
 
-- Cover every feature from Stage 1 and every route from Stage 2. A feature with no test case is a gap; name it in `summary`.
+- Cover every feature and route from Stage 1. Include direct API cases for each reachable endpoint. Name inventory gaps and specific blockers in `summary`.
 - For each feature, write the cases from "What to test" above that apply: happy path, negative path, edge, state and persistence, correct user's data, regression.
 - Pick the layer per case: `ui` for a flow a user performs, `api` for bad payloads and status codes, `ui_mocked` for a server failure the real backend will not produce on demand.
 - Rank by risk. `high` is a feature where a bug loses data, blocks a core flow, or affects every user.
@@ -133,13 +131,14 @@ Before you test anything, write `test-plan.json`. It is the list of test cases y
   "cases": [ {
     "id": "settings-03",
     "title": "Saving the profile with the password field empty keeps the old password",
+    "feature": "Profile settings",
+    "preconditions": ["A disposable test account exists with a known password"],
     "layer": "ui",
     "endpoint": "PUT /api/user",
     "risk": "high",
     "why": "every profile edit goes through this form",
     "steps": ["Log in", "Open Settings", "Change only Bio, leave Password empty, click Update", "Log out and log in with the old password"],
-    "expected": "Login succeeds with the old password",
-    "result": "fail"
+    "expected": "Login succeeds with the old password"
   } ] }
 ```
 
@@ -149,19 +148,45 @@ Leave `result` empty now. Stage 4 fills it.
 
 Run every case in `test-plan.json` against the running app. For a real user flow, drive it in the browser; for direct API behaviour, use HTTP.
 
-After each case, set its `result`: `pass`, `fail`, or `not run: <reason>`. A case that fails becomes a finding, and the finding's `caseId` names the case.
+After each case, set its `result` to `pass`, `fail`, or `not run: <reason>`. Record reproduced product defects in `findings.json` using the case ID. Use a disposable app instance and isolated test data.
 
 When testing shows something the plan missed, add a case for it to `test-plan.json`, run it, and record the result. The plan at the end is the plan you actually ran.
 
 A bug counts only if you reproduced it live. Capture the evidence as you go:
 
 - **Screenshot every bug.** The moment you see a bug on screen, take a screenshot with the browser tool and save it to a file. Put that file path in the finding's `screenshot` field. For an API-only bug with no screen, screenshot is optional.
-- **Record the exact calls.** For an API bug, put the request(s) and response(s) in the finding's `calls` field (method, path, headers, body, status, response body). These are also the replication steps.
+- **Record the relevant calls.** For an API bug, put the method, path, status, and relevant request and response fields in `calls`. Remove authorization headers, cookies, tokens, and private data before saving evidence. Use disposable test data for screenshots and recordings.
 - Also record the human `reproduction` steps and the `expected` vs `observed`.
 
-## Stage 5 — Report
+## Stage 5 — Build and run the regression suite
 
-Write two files. `test-plan.json` from Stage 3 is the third, with every `result` filled.
+Automate the runnable cases in `test-plan.json` with Playwright Test. Use UI tests for user flows and direct API integration tests for response and persistence behavior. Record a reason in `automation-gaps.json` keyed by case ID for any case you cannot automate. Keep app setup and data isolation repeatable. Use one reason to fail per test and prefix titles with the plan ID, such as `settings-03: saving the profile keeps the old password`. Tests for confirmed defects assert the expected behavior. Wait for a response or the expected UI state instead of using fixed sleeps.
+
+Use role and label locators for UI cases, `request` for direct API calls, and `page.route()` for mocked UI cases. Assert status, response data, and state as appropriate. Set `retries: 0`, `screenshot: "only-on-failure"`, `video: "on"`, and `trace: "retain-on-failure"` in the Playwright config.
+
+Enable runtime coverage while generating the tests. Write one JSON document per case or observed action into the directory given by `process.env.QA_EVIDENCE_DIR`. Each file needs a unique name so parallel tests can write independently. Skip writing evidence when the variable is unset so the suite can run independently of the audit helper.
+
+```json
+{
+  "caseId": "settings-03",
+  "controls": [{ "page": "/settings", "selector": "#bio" }],
+  "requests": [{ "method": "PUT", "path": "/api/user", "kind": "real", "assertion": "passed" }]
+}
+```
+
+Emit a case record when its test body starts. Record a control after its click, fill, selection, or toggle executes, using the matching page and selector from `ui-map.json`. Record actual first-party responses as `real`, `mocked`, or `setup`. Use the observed request method and URL path. Add `assertion: "passed"` or `"failed"` only after a response or persisted-state assertion executes. Save interaction and request evidence as it happens so an ensuing assertion failure preserves earlier evidence. Keep request bodies, tokens, and test input values out of coverage evidence.
+
+Run the suite with the helper to keep its output, screenshots, videos, and traces under the QA output directory.
+
+```bash
+npm run run-specs -- --specs <absolute-spec-directory> --url <app-url> --out <qa-output>/results.json
+```
+
+For a custom Playwright config, pass `--config <path>` and provide the spec selection as Playwright's positional path filter. A failed test yields a nonzero exit and still writes its result. If setup prevents any test from running, record the specific blocker and use `[]` in `results.json` so the audit shows missing execution. Triage failures as `product_bug`, `test_bug`, `environment`, or `inconclusive` and save the evidence in `triage.json`.
+
+## Stage 6 — Publish the report and coverage
+
+Write `findings.json` and `coverage.json` using the execution evidence. Fill every result in `test-plan.json`.
 
 `findings.json`:
 ```
@@ -179,7 +204,7 @@ Write two files. `test-plan.json` from Stage 3 is the third, with every `result`
 } ] }
 ```
 
-`coverage.json` (from stage 2), one row per route:
+`coverage.json`, one row per route inventoried in Stage 1:
 ```
 { "coverage": [ {
   "route": "METHOD /path",
@@ -191,9 +216,9 @@ Write two files. `test-plan.json` from Stage 3 is the third, with every `result`
 
 The number of coverage rows must equal the number of routes the server registers. Fewer means you missed routes; go back to Stage 1.
 
-## Stage 6 — Build the bug report (required)
+For a source-backed run, generate `coverage-audit.json` with `npm run coverage-audit -- --dir <qa-output>`. Report unit line and branch coverage, UI control interaction coverage, and endpoints reached and verified. Use the inventory for the denominators. Keep unresolved controls, ambiguous route matches, unexecuted cases, and missing evidence visible. Report numbers as measured over the documented scope. After a URL-only walkthrough, report coverage as unknown.
 
-Turn `findings.json` and `test-plan.json` into ONE self-contained HTML file: the test plan with each case's result, then a card per bug, each with its severity, steps to replicate, the API calls (for API bugs), expected vs observed, and the embedded screenshot. The file must be standalone (screenshots embedded as data URIs, no external files) so it opens locally with no server.
+Build the HTML from the plan, findings, and available automated results. The HTML opens locally, embeds finding screenshots, and links to the audit and the automation artifacts beside the report. Include any blockers and reasons for uncovered features in the delivered files.
 
 The filename MUST carry the date, timestamp and the model that ran it, so reports can be compared later:
 `bug-report-<YYYY-MM-DDTHH-MM-SS>-<model>.html`
@@ -203,40 +228,11 @@ You build this yourself. The generator is provided; run it from the skill's repo
 ```
 npm run bug-report -- \
   --findings <path>/findings.json --plan <path>/test-plan.json --model "<the model label you were told you are running as>" \
+  --audit <path>/coverage-audit.json --results <path>/results.json \
   --app "<app name>" --url "<target url>" --out <path>
 ```
 
-It embeds the screenshots, sorts by severity, and writes the correctly named file. If for any reason you cannot run it, build the same single HTML file by hand to the same spec (the test plan table, one card per bug, screenshot embedded as a data URI, filename with timestamp and model).
-
-## Optional Stage 7 — Build a regression suite
-
-Only when asked to leave behind automated tests. Turn each confirmed bug and each high-risk case in `test-plan.json` into an automated test, in the framework chosen above.
-
-Rules for both frameworks:
-
-- One test, one reason to fail. Put the case id in the test name, for example `settings-03: saving the profile keeps the old password`.
-- A test for a confirmed bug asserts the CORRECT behaviour, so it fails today and passes once the bug is fixed.
-- Create the data you assert on. Never depend on data another test or a seed left behind.
-- Never set an explicit timeout or a fixed wait. Wait on the thing you need: a response, an element state. If you believe the default is too short, measure it and put the number in a comment.
-- Run with retries OFF. An unstable test is a finding. Keep screenshots and traces or videos on failure.
-
-**Playwright**: files in `specs/*.spec.ts`:
-
-- **api** cases: `test("...", async ({ request }) => ...)`, assert status and body shape.
-- **ui** cases: role/text locators (`getByRole`, `getByLabel`, `getByText`).
-- **ui_mocked** cases: `page.route()` to return the failure, then assert what the user sees.
-- Wait with `expect(...).toBeVisible()` or `page.waitForResponse()`. Never `waitForTimeout`.
-- Config: `retries: 0`, `trace: "retain-on-failure"`. Run: `npx playwright test`.
-
-**Cypress**: files in `cypress/e2e/*.cy.ts`:
-
-- **api** cases: `cy.request({ method, url, body, failOnStatusCode: false })`, assert status and body shape.
-- **ui** cases: `cy.contains()` and `data-*` attributes; `cy.findByRole()` only if `@testing-library/cypress` is installed.
-- **ui_mocked** cases: `cy.intercept(method, url, { statusCode: 500 })`, then assert what the user sees.
-- Wait on the request: `cy.intercept(...).as("save")`, act, then `cy.wait("@save")`. Never `cy.wait(<milliseconds>)`.
-- Config: `retries: 0`, `video: true`. Run: `npx cypress run` (no `--browser` flag; it defaults to Electron).
-
-Then triage every failure: `product_bug` (the app is wrong), `test_bug` (the test is wrong), `environment` (setup not ready), or `inconclusive`. Cite the evidence for each in `triage.json`. A timeout is not automatically a bug; raising a timeout is never the fix for a test bug.
+Omit `--audit` and `--results` if those stages did not apply. If the generator is unavailable, build an equivalent HTML file with the same evidence and artifact links.
 
 ---
 

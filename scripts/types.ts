@@ -26,6 +26,7 @@ export const UiMapSchema = z.object({
   target: z.string(),
   crawledAt: z.string(),
   pages: z.array(PageSchema),
+  notes: z.array(z.string()).optional(),
 });
 
 export const EndpointSchema = z.object({
@@ -64,6 +65,8 @@ export const TestCaseSchema = z.object({
   endpoint: z.string().nullable(),
   risk: RiskLevel,
   why: z.string(),
+  feature: z.string().optional(),
+  preconditions: z.array(z.string()).optional(),
   steps: z.array(z.string()),
   expected: z.string(),
   result: z.string().optional(),
@@ -94,12 +97,26 @@ export type TestPlan = z.infer<typeof TestPlanSchema>;
 export type TestCase = z.infer<typeof TestCaseSchema>;
 export type Triage = z.infer<typeof TriageSchema>;
 
+export const TestEvidenceSchema = z.object({
+  caseId: z.string().min(1),
+  controls: z.array(z.object({ page: z.string().min(1), selector: z.string().min(1) })),
+  requests: z.array(z.object({
+    method: z.string().min(1),
+    path: z.string().startsWith("/"),
+    kind: z.enum(["real", "mocked", "setup"]),
+    assertion: z.enum(["passed", "failed"]).optional(),
+  })),
+});
+
+export type TestEvidence = z.infer<typeof TestEvidenceSchema>;
+
 export interface RunResult {
   caseId: string;
   status: "passed" | "failed" | "timedOut" | "skipped";
   durationMs: number;
   error: string | null;
   attachments: { name: string; path: string }[];
+  evidence?: TestEvidence[];
 }
 
 export interface CoverageGap {

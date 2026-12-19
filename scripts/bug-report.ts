@@ -1,11 +1,15 @@
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
+import type { CoverageAudit } from "./coverage-audit.js";
+import type { RunResult } from "./types.js";
 
 const { values } = parseArgs({
   options: {
     findings: { type: "string" },
     plan: { type: "string" },
+    audit: { type: "string" },
+    results: { type: "string" },
     model: { type: "string" },
     app: { type: "string" },
     url: { type: "string" },
@@ -15,7 +19,8 @@ const { values } = parseArgs({
 
 if (values.findings === undefined || values.model === undefined) {
   process.stderr.write(
-    "usage: tsx scripts/bug-report.ts --findings <findings.json> --model <model-id> [--plan <test-plan.json>] [--app <name>] [--url <target>] [--out <dir>]\n",
+    "usage: tsx scripts/bug-report.ts --findings <findings.json> --model <model-id> [--plan <test-plan.json>] " +
+    "[--audit <coverage-audit.json>] [--results <results.json>] [--app <name>] [--url <target>] [--out <dir>]\n",
   );
   process.exit(1);
 }
@@ -75,6 +80,58 @@ findings.sort((a, b) => rank(a.severity) - rank(b.severity));
 
 const esc = (s: unknown): string =>
   String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+
+function artifactLink(filePath: string, label: string): string {
+  const relative = path.relative(outDir, filePath);
+  if (relative === ".." || relative.startsWith(`..${path.sep}`)) return esc(label);
+  const href = relative.split(path.sep).map(encodeURIComponent).join("/");
+  return `<a href="${esc(href)}">${esc(label)}</a>`;
+}
+
+function coverageSection(audit: CoverageAudit, auditPath: string): string {
+  const rate = (covered: number, total: number, measured = true) => measured && total > 0
+    ? `${covered}/${total} (${((covered / total) * 100).toFixed(1)}%)`
+    : measured ? "No items in inventory" : "No execution evidence";
+  const rows = [
+    ...Object.entries(audit.unit).flatMap(([area, unit]) => "blocked" in unit
+      ? [[`${area} unit tests`, unit.blocked]]
+      : [[`${area} unit line coverage`, rate(unit.lines.covered, unit.lines.total)],
+        [`${area} unit branch coverage`, rate(unit.branches.covered, unit.branches.total)]]),
+    ["UI controls interacted with", rate(audit.ui.interacted, audit.ui.total, audit.ui.measured)],
+    ["API endpoints reached", rate(audit.api.reached, audit.api.total, audit.api.measured)],
+    ["API endpoints verified", rate(audit.api.verified, audit.api.total, audit.api.measured)],
+    ["Endpoints verified by direct API tests", rate(audit.api.integrationVerified, audit.api.total, audit.api.measured)],
+  ];
+  const gaps = [
+    ...audit.ui.notes, ...audit.api.notes,
+    ...audit.ui.unmatched.map((item) => `Interaction outside inventory: ${item}`),
+    ...audit.api.unmatched.map((item) => `Request without a unique inventoried route: ${item}`),
+    ...audit.automation.casesWithoutExecution.map((id) => {
+      const reason = audit.automation.blockers[id];
+      return reason ? `No automated execution for ${id}: ${reason}` : `No automated execution for ${id}`;
+    }),
+    ...audit.automation.casesWithoutEvidence.map((id) => `No coverage evidence for ${id}`),
+  ];
+  return `<h2>Coverage</h2><p>${artifactLink(auditPath, "Open coverage details")}</p>
+<table class="summary"><thead><tr><th>Measure</th><th>Result</th></tr></thead><tbody>${rows
+  .map(([label, result]) => `<tr><td>${esc(label)}</td><td>${esc(result)}</td></tr>`).join("")}</tbody></table>
+${gaps.length ? `<details><summary>Inventory and execution gaps (${gaps.length})</summary><ul>${gaps
+  .map((gap) => `<li>${esc(gap)}</li>`).join("")}</ul></details>` : ""}`;
+}
+
+function automationSection(results: RunResult[]): string {
+  const rows = results.map((result) => `<tr><td><a href="#case-${esc(result.caseId)}">${esc(result.caseId)}</a></td>
+<td>${esc(result.status)}</td><td>${result.attachments.map((artifact) => artifactLink(artifact.path, artifact.name)).join(" · ")}</td></tr>`);
+  return `<h2>Automated test results</h2>${results.length === 0 ? "<p>No automated tests ran.</p>" :
+    `<table class="summary"><thead><tr><th>Case</th><th>Status</th><th>Artifacts</th></tr></thead><tbody>${rows.join("")}</tbody></table>`}`;
+}
+
+const auditSection = values.audit === undefined ? "" : coverageSection(
+  JSON.parse(readFileSync(values.audit, "utf8")) as CoverageAudit, values.audit,
+);
+const automatedSection = values.results === undefined ? "" : automationSection(
+  JSON.parse(readFileSync(values.results, "utf8")) as RunResult[],
+);
 
 const asList = (v: string | string[] | undefined): string[] =>
   (v === undefined ? [] : Array.isArray(v) ? v : String(v).split(/\n|(?<=\.)\s+(?=[A-Z0-9])/))
@@ -165,7 +222,7 @@ const planSection = plan
   ? `<h2>Test plan</h2>${plan.summary ? `<p class="plansum">${esc(plan.summary)}</p>` : ""}
 <details class="plan"${planCases.length <= 40 ? " open" : ""}><summary>${planCases.length} test cases: ${planCounts.pass} passed, ${planCounts.fail} failed, ${planCounts.notrun} not run</summary>
 <table class="summary"><thead><tr><th>ID</th><th>Risk</th><th>Test case</th><th>Layer</th><th>Result</th></tr></thead><tbody>${planRows}</tbody></table></details>
-<h2>Bugs</h2>`
+`
   : "";
 
 const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"/>
@@ -223,7 +280,7 @@ const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"/>
     <span class="pill low">${counts.low} low</span>
   </div>
 </header>
-<main>${planSection}${findings.length ? summaryTable : ""}${cards || "<p>No findings.</p>"}</main>
+<main>${planSection}${automatedSection}${auditSection}<h2>Bugs</h2>${findings.length ? summaryTable : ""}${cards || "<p>No findings.</p>"}</main>
 <script>
   // open a card when its summary-table link is clicked, and on load if URL has a hash
   function openHash(){var h=location.hash&&document.querySelector(location.hash);if(!h)return;if(h.tagName==='DETAILS')h.open=true;var p=h.closest('details');if(p)p.open=true;}

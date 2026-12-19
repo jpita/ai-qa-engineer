@@ -12,9 +12,9 @@
 
 </div>
 
-Give your agent a web app and its source code. The skill guides it through reading
-the code, planning tests, checking browser flows and server responses, and writing
-a report with reproduction steps and screenshots.
+Give your agent a web app and its source code. The skill guides it through reviewing
+the code, running unit tests, checking browser and API behavior, and generating and
+running a Playwright regression suite. You get a bug report and measured coverage.
 
 Use it to check sign-up, forms, search, saved data, calculations, and other features
 that should work for a user. It focuses on functional correctness. Security testing
@@ -25,9 +25,10 @@ requires a separate workflow.
 - **A test plan:** cases with inputs, actions, expected results, and risk levels.
 - **A bug report:** reproduced failures with expected and observed behavior,
   screenshots, and relevant server requests.
-- **A coverage map:** backend routes tested and gaps that need attention.
-- **Regression tests, on request:** Playwright or Cypress tests for confirmed bugs
-  and high-risk cases, with evidence explaining failed tests.
+- **A coverage audit:** unit line and branch coverage, UI controls exercised, and
+  API endpoints reached and verified. The audit lists gaps in the tested scope.
+- **Regression tests:** reusable Playwright UI and API tests for source-backed runs,
+  with evidence explaining failed tests.
 
 The skill requires the agent to reproduce a bug before reporting it. Review the
 report and its evidence to confirm that the conclusions match what was tested.
@@ -91,21 +92,19 @@ The source can also be a Git repository URL. If you provide only a source folder
 or repository URL, the skill directs the agent to start the app before testing.
 Setup still depends on the app's dependencies and configuration.
 
-To request regression tests, add your preferred framework:
-
-```text
-/ai-qa-engineer --url http://localhost:3000 --source /absolute/path/to/your-app --tests cypress
-```
-
-Use `--tests playwright` for Playwright. If you request tests without choosing a
-framework, the skill uses the app's existing framework when there is one, or
-Playwright when there is no unambiguous choice.
+Runs with source include a code review, unit tests, a browser and API walkthrough,
+and automated UI and API integration tests in Playwright. With just a URL, the
+skill runs a walkthrough and marks source-based coverage unknown. Add
+`--tests playwright` to also request regression tests for that URL.
 
 ### 5. Open the report
 
 Look in the folder where you started Claude Code for
 `bug-report-<date>-<model>.html`. Open it in a browser. The file contains the test
-results, bug details, and embedded screenshots, so it can be shared as one file.
+results, bug details, and embedded screenshots. Keep the output directory together
+so the coverage details, videos, screenshots, and traces stay linked. Before
+sharing the report, check the evidence for credentials, personal data, and other
+private information.
 
 Agents can run commands with your configured permissions. Use a disposable test
 app and read the [macOS sandbox guide](docs/SANDBOX-MACOS.md) when you need to
@@ -128,18 +127,19 @@ an agent completed a QA assessment.
 
 ## How testing works
 
-The agent reads the frontend and backend to map features and routes, then writes
-a test plan covering normal use, invalid input, boundaries, persistence, and
-regressions. It exercises user flows in a real browser and checks server behavior
-with direct requests where appropriate.
+The agent reviews the source for functional defects and inventories features, UI
+controls, and HTTP endpoints. It writes and runs unit tests using the app's test
+stack, then writes a test plan covering ordinary use, invalid input, boundaries,
+and persistence. It executes the plan with Playwright MCP and direct HTTP calls.
 
 For a suspected bug, it repeats the behavior and records the evidence. The report
 states what happened, what should have happened, and how to reproduce it. Routes
 that could not be tested remain visible as coverage gaps.
 
-When regression tests are requested, the skill guides the agent to create and run
-them. Failed tests are classified as an app bug, a test bug, a setup problem, or
-an inconclusive result.
+The agent turns the plan into reusable Playwright UI and API integration tests,
+runs them, and triages failures. Playwright keeps browser videos for passing and
+failing tests, plus screenshots on failure. The audit measures what the automated
+suites exercised against the inventory of controls and endpoints.
 
 ## Output files
 
@@ -148,8 +148,11 @@ an inconclusive result.
 | `test-plan.json` | Test cases, expected results, risk levels, and execution results |
 | `findings.json` | Reproduced bugs and supporting evidence |
 | `coverage.json` | Backend routes, test status, and reasons for gaps |
+| `unit-coverage.json` | Frontend and backend unit coverage and links to the raw reports |
+| `results.json` | Automated test outcomes, artifact paths, and recorded coverage evidence |
+| `coverage-audit.json` | Unit, UI interaction, and API coverage for a source-backed run |
 | `bug-report-<date>-<model>.html` | Standalone report with embedded screenshots |
-| `specs/` or `cypress/e2e/` | Regression tests, when requested |
+| `specs/` | Automated Playwright UI and API integration tests |
 | `triage.json` | Explanations and evidence for failed regression tests |
 
 Focused agent evaluations use a smaller [output contract](docs/EVALS.md#trial-artifacts).
