@@ -59,6 +59,9 @@ interface PlanCase {
   layer?: string;
   risk?: string;
   result?: string;
+  preconditions?: string[];
+  steps?: string[];
+  expected?: string;
 }
 let plan: { summary?: string; cases?: PlanCase[] } | undefined;
 if (values.plan !== undefined) {
@@ -119,6 +122,33 @@ ${gaps.length ? `<details><summary>Inventory and execution gaps (${gaps.length})
   .map((gap) => `<li>${esc(gap)}</li>`).join("")}</ul></details>` : ""}`;
 }
 
+function featureSection(features: CoverageAudit["features"]): string {
+  if (!features) return "";
+  const issues = [
+    ...features.unresolved,
+    ...features.untestedRoutes.map((route) => `Direct API evidence missing for ${route}`),
+    ...features.unlinkedCases.map((id) => `Case ${id} needs a feature and scenario`),
+    ...features.incompleteCases.map((id) => `Case ${id} needs a title, steps, and an expected result`),
+    ...features.unplannedResults.map((id) => `Automated result ${id} has no case in the plan`),
+  ];
+  const caseLinks = (ids: string[]) => ids.map((id) => `<a href="#case-${esc(id)}">${esc(id)}</a>`).join(", ");
+  return `<h2 id="feature-coverage">Feature coverage</h2>
+<p>${features.planned}/${features.total} features have all required cases.
+${features.tested}/${features.total} have all required automated evidence.
+${features.uiPlanned}/${features.uiTotal} user-facing features have all required browser cases.
+${features.uiTested}/${features.uiTotal} have evidence from all those browser checks.
+${features.walkthroughComplete}/${features.walkthroughTotal} applicable features have complete walkthroughs.</p>
+${issues.length ? `<ul>${issues.map((issue) => `<li>${esc(issue)}</li>`).join("")}</ul>` : ""}
+${features.rows.map((feature) => `<details${feature.tested && feature.walkthroughComplete ? "" : " open"}>
+<summary>${esc(feature.title)} · ${feature.tested && feature.walkthroughComplete ? "Tested" : "Incomplete"}</summary>
+${feature.userFacing && !feature.scenarios.some(({ layer }) => layer === "ui") ? "<p>Needs a browser scenario against the real app.</p>" : ""}
+<table class="summary"><thead><tr><th>Scenario</th><th>Layer</th><th>Cases</th><th>Walkthrough</th><th>Automated evidence</th></tr></thead>
+<tbody>${feature.scenarios.map(({ title, layer, caseIds, manual, passed, defects }) =>
+    `<tr><td>${esc(title)}</td><td>${esc(layer)}</td><td>${caseLinks(caseIds) || "Missing"}</td>
+<td>${manual === null ? "Unit runner" : `${manual.length}/${caseIds.length} run`}</td>
+<td>${caseIds.length ? `${passed.length}/${caseIds.length} passed` : "—"}${defects.length ? ` · ${defects.length} confirmed defects` : ""}</td></tr>`).join("")}</tbody></table></details>`).join("")}`;
+}
+
 function automationSection(results: RunResult[]): string {
   const rows = results.map((result) => `<tr><td><a href="#case-${esc(result.caseId)}">${esc(result.caseId)}</a></td>
 <td>${esc(result.status)}</td><td>${result.attachments.map((artifact) => artifactLink(artifact.path, artifact.name)).join(" · ")}</td></tr>`);
@@ -126,9 +156,8 @@ function automationSection(results: RunResult[]): string {
     `<table class="summary"><thead><tr><th>Case</th><th>Status</th><th>Artifacts</th></tr></thead><tbody>${rows.join("")}</tbody></table>`}`;
 }
 
-const auditSection = values.audit === undefined ? "" : coverageSection(
-  JSON.parse(readFileSync(values.audit, "utf8")) as CoverageAudit, values.audit,
-);
+const audit = values.audit === undefined ? undefined : JSON.parse(readFileSync(values.audit, "utf8")) as CoverageAudit;
+const auditSection = audit && values.audit ? coverageSection(audit, values.audit) : "";
 const automatedSection = values.results === undefined ? "" : automationSection(
   JSON.parse(readFileSync(values.results, "utf8")) as RunResult[],
 );
@@ -201,27 +230,36 @@ const summaryRows = findings
 const summaryTable = `<table class="summary"><thead><tr><th>#</th><th>Severity</th><th>Feature</th><th>Bug</th></tr></thead><tbody>${summaryRows}</tbody></table>`;
 
 const planCases = plan?.cases ?? [];
+const walkthroughCases = new Set(audit?.features?.rows.flatMap(({ scenarios }) =>
+  scenarios.flatMap(({ manual }) => manual ?? [])));
+const walkthroughResult = (test: PlanCase) => audit?.features && !walkthroughCases.has(test.id ?? "")
+  ? "no walkthrough evidence" : test.result;
 const outcome = (r?: string): "pass" | "fail" | "notrun" =>
-  r === "pass" ? "pass" : r === "fail" ? "fail" : "notrun";
+  r?.trim().toLowerCase() === "pass" ? "pass" : r?.trim().toLowerCase() === "fail" ? "fail" : "notrun";
 const planCounts = { pass: 0, fail: 0, notrun: 0 };
-for (const c of planCases) planCounts[outcome(c.result)]++;
+const unitCaseCount = planCases.filter(({ layer }) => layer === "unit").length;
+for (const c of planCases) if (c.layer !== "unit") planCounts[outcome(walkthroughResult(c))]++;
 const bugForCase = new Map<string, number>();
 findings.forEach((f, i) => {
   if (f.caseId && !bugForCase.has(f.caseId)) bugForCase.set(f.caseId, i + 1);
 });
 const planRows = planCases
   .map((c) => {
-    const o = outcome(c.result);
+    const result = walkthroughResult(c);
+    const o = outcome(result);
     const bug = c.id ? bugForCase.get(c.id) : undefined;
-    const label = o === "pass" ? "pass" : o === "fail" ? "fail" : esc(c.result || "not run");
+    const label = c.layer === "unit" ? "See unit runner" : o === "pass" ? "pass" : o === "fail" ? "fail" : esc(result || "not run");
     const res = bug ? `<a href="#bug-${bug}">${label}, bug #${bug}</a>` : label;
-    return `<tr id="case-${esc(c.id)}"><td><code>${esc(c.id)}</code></td><td><span class="badge ${esc(c.risk)}">${esc(c.risk ?? "?")}</span></td><td>${esc(c.title)}</td><td>${esc(c.layer ?? "")}</td><td class="res ${o}">${res}</td></tr>`;
+    const details = c.steps?.length ? `<details><summary>${esc(c.title)}</summary>
+${c.preconditions?.length ? `<p>Setup</p><ul>${c.preconditions.map((step) => `<li>${esc(step)}</li>`).join("")}</ul>` : ""}
+<ol>${c.steps.map((step) => `<li>${esc(step)}</li>`).join("")}</ol><p><b>Expected</b> ${esc(c.expected)}</p></details>` : esc(c.title);
+    return `<tr id="case-${esc(c.id)}"><td><code>${esc(c.id)}</code></td><td><span class="badge ${esc(c.risk)}">${esc(c.risk ?? "?")}</span></td><td>${details}</td><td>${esc(c.layer ?? "")}</td><td class="res ${o}">${res}</td></tr>`;
   })
   .join("");
 const planSection = plan
   ? `<h2>Test plan</h2>${plan.summary ? `<p class="plansum">${esc(plan.summary)}</p>` : ""}
-<details class="plan"${planCases.length <= 40 ? " open" : ""}><summary>${planCases.length} test cases: ${planCounts.pass} passed, ${planCounts.fail} failed, ${planCounts.notrun} not run</summary>
-<table class="summary"><thead><tr><th>ID</th><th>Risk</th><th>Test case</th><th>Layer</th><th>Result</th></tr></thead><tbody>${planRows}</tbody></table></details>
+<details class="plan"${planCases.length <= 40 ? " open" : ""}><summary>${planCases.length} test cases${unitCaseCount ? `, including ${unitCaseCount} unit cases` : ""} · Walkthrough ${planCounts.pass} passed, ${planCounts.fail} failed, ${planCounts.notrun} not run</summary>
+<table class="summary"><thead><tr><th>ID</th><th>Risk</th><th>Test case</th><th>Layer</th><th>Walkthrough result</th></tr></thead><tbody>${planRows}</tbody></table></details>
 `
   : "";
 
@@ -280,7 +318,7 @@ const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"/>
     <span class="pill low">${counts.low} low</span>
   </div>
 </header>
-<main>${planSection}${automatedSection}${auditSection}<h2>Bugs</h2>${findings.length ? summaryTable : ""}${cards || "<p>No findings.</p>"}</main>
+<main>${featureSection(audit?.features)}${planSection}${automatedSection}${auditSection}<h2>Bugs</h2>${findings.length ? summaryTable : ""}${cards || "<p>No findings.</p>"}</main>
 <script>
   // open a card when its summary-table link is clicked, and on load if URL has a hash
   function openHash(){var h=location.hash&&document.querySelector(location.hash);if(!h)return;if(h.tagName==='DETAILS')h.open=true;var p=h.closest('details');if(p)p.open=true;}

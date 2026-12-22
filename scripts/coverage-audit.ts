@@ -5,9 +5,10 @@ import { parseArgs } from "node:util";
 import { z } from "zod";
 import { matches } from "./coverage.js";
 import { canonical } from "./crawl.js";
+import { auditFeatures, type TestOutcome } from "./feature-coverage.js";
 import {
-  ApiSurfaceSchema, TestEvidenceSchema, TestPlanSchema, UiMapSchema,
-  type ApiSurface, type RunResult, type TestPlan, type UiMap,
+  ApiSurfaceSchema, FeatureInventorySchema, TestEvidenceSchema, TestPlanSchema, TriageSchema, UiMapSchema,
+  type ApiSurface, type FeatureInventory, type RunResult, type TestPlan, type Triage, type UiMap,
 } from "./types.js";
 
 const counts = z.object({ covered: z.number().int().nonnegative(), total: z.number().int().nonnegative() })
@@ -44,9 +45,54 @@ const runResults = z.array(z.object({
   attachments: z.array(z.object({ name: z.string(), path: z.string() })),
   evidence: z.array(TestEvidenceSchema).optional(),
 }));
+const unitResults = z.array(z.object({
+  caseId: z.string().regex(/^[\w.-]+$/),
+  status: z.enum(["passed", "failed", "skipped"]),
+  report: z.string().min(1),
+}));
+
+async function readUnitResults(dir: string, raw: unknown) {
+  const logs = new Map<string, Promise<string>>();
+  const reports = unitResults.parse(raw);
+  for (const row of reports) {
+    const relative = path.relative(dir, path.resolve(dir, row.report));
+    if (!relative || relative === ".." || relative.startsWith(`..${path.sep}`)) {
+      throw new Error(`Unit runner report for ${row.caseId} must be inside the QA output directory.`);
+    }
+    const file = path.resolve(dir, relative);
+    if (!logs.has(file)) logs.set(file, readFile(file, "utf8"));
+    if (!(await logs.get(file))?.includes(`${row.caseId}:`)) {
+      throw new Error(`Unit runner report is missing test ${row.caseId}.`);
+    }
+  }
+  return reports;
+}
+
+async function validateWalkthroughEvidence(dir: string, plan: TestPlan) {
+  const files = new Map<string, Promise<boolean>>();
+  const cases = await Promise.all(plan.cases.map(async (test) => {
+    if (!test.walkthrough) return test;
+    const available = await Promise.all(test.walkthrough.evidence.map((file) => {
+      const relative = path.relative(dir, path.resolve(dir, file));
+      if (!relative || relative === ".." || relative.startsWith(`..${path.sep}`)) return false;
+      const artifact = path.resolve(dir, relative);
+      if (!files.has(artifact)) files.set(artifact, stat(artifact).then((s) => s.isFile() && s.size > 0, () => false));
+      return files.get(artifact);
+    }));
+    return available.every(Boolean) ? test : { ...test, walkthrough: undefined };
+  }));
+  return { ...plan, cases };
+}
+
+interface FeatureEvidence {
+  inventory: FeatureInventory;
+  unitResults: z.infer<typeof unitResults>;
+  triage: Triage;
+}
 
 export function auditCoverage(
   ui: UiMap, api: ApiSurface, plan: TestPlan, results: RunResult[], blockers: Record<string, string> = {},
+  featureEvidence?: FeatureEvidence,
 ) {
   const controlKey = (page: string, selector: string) => JSON.stringify([canonical(new URL(page, ui.target).href), selector]);
   const controls = new Map<string, { page: string; selector: string; name: string; cases: Set<string> }>();
@@ -63,6 +109,7 @@ export function auditCoverage(
   ]));
   const executed = results.filter((result) => result.status !== "skipped");
   const cases = new Map(plan.cases.map((test) => [test.id, test]));
+  if (featureEvidence && cases.size !== plan.cases.length) throw new Error("Duplicate test case ID in the plan.");
   const unmatchedControls = new Set<string>();
   const unmatchedRequests = new Set<string>();
   for (const result of executed) {
@@ -98,8 +145,44 @@ export function auditCoverage(
     route, reachedBy: [...hits.reachedBy], verifiedBy: [...hits.verifiedBy], failedChecks: [...hits.failedChecks],
     integrationVerifiedBy: [...hits.integrationVerifiedBy],
   }));
+  const features = featureEvidence && (() => {
+    const confirmed = new Set(featureEvidence.triage.verdicts.filter((v) => v.verdict === "product_bug" && v.evidence.some((item) => item.trim()))
+      .map(({ caseId }) => caseId));
+    const outcomes = new Map<string, TestOutcome>();
+    const coveredRoutes = new Set<string>();
+    const appOrigin = new URL(ui.target).origin;
+    for (const row of featureEvidence.unitResults) {
+      if (cases.get(row.caseId)?.layer !== "unit") throw new Error(`Unknown unit test case: ${row.caseId}`);
+      if (row.status === "passed") outcomes.set(row.caseId, "passed");
+      if (row.status === "failed" && confirmed.has(row.caseId)) outcomes.set(row.caseId, "product_bug");
+    }
+    for (const result of executed) {
+      const test = cases.get(result.caseId);
+      const status = result.status;
+      if (!test || (status !== "passed" && !(status === "failed" && confirmed.has(test.id)))) continue;
+      if (test.layer === "api") {
+        const route = apiRows.find(({ route }) => route === test.endpoint);
+        const matchingCases = status === "passed" ? route?.integrationVerifiedBy : route?.failedChecks;
+        if (!route || !matchingCases?.includes(test.id)) continue;
+        coveredRoutes.add(route.route);
+      } else {
+        if (test.layer === "unit" || !result.evidence?.some(({ uiAssertion }) =>
+          uiAssertion?.status === status && URL.canParse(uiAssertion.page, ui.target) &&
+          new URL(uiAssertion.page, ui.target).origin === appOrigin)) continue;
+      }
+      outcomes.set(test.id, status === "passed" ? "passed" : "product_bug");
+    }
+    const coverage = auditFeatures(featureEvidence.inventory, plan, outcomes);
+    const untestedRoutes = apiRows.filter(({ route }) => !coveredRoutes.has(route)).map(({ route }) => route);
+    const unplannedResults = results.filter(({ caseId }) => !cases.has(caseId)).map(({ caseId }) => caseId);
+    return {
+      ...coverage, untestedRoutes, unplannedResults,
+      complete: coverage.complete && untestedRoutes.length === 0 && unplannedResults.length === 0,
+    };
+  })();
   const instrumented = executed.filter((result) => (result.evidence?.length ?? 0) > 0);
   return {
+    features,
     ui: {
       measured: instrumented.some((result) => cases.get(result.caseId)?.layer?.startsWith("ui") ||
         result.evidence?.some((entry) => entry.controls.length > 0)),
@@ -124,7 +207,7 @@ export function auditCoverage(
       passed: executed.filter((result) => result.status === "passed").length,
       failed: executed.filter((result) => result.status !== "passed").length,
       skipped: results.length - executed.length,
-      casesWithoutExecution: plan.cases.filter((test) => !executed.some((result) => result.caseId === test.id))
+      casesWithoutExecution: plan.cases.filter((test) => test.layer !== "unit" && !executed.some((result) => result.caseId === test.id))
         .map((test) => test.id),
       casesWithoutEvidence: [...new Set(executed.filter((result) => !instrumented.includes(result))
         .map((result) => result.caseId))],
@@ -136,21 +219,39 @@ export function auditCoverage(
 export type CoverageAudit = ReturnType<typeof auditCoverage> & { unit: Awaited<ReturnType<typeof readUnitCoverage>> };
 
 if (fileURLToPath(import.meta.url) === process.argv[1]) {
-  const { values } = parseArgs({ options: { dir: { type: "string", default: "." } } });
+  const { values } = parseArgs({ options: { dir: { type: "string", default: "." }, check: { type: "boolean" } } });
   const load = async (file: string): Promise<unknown> => JSON.parse(await readFile(path.join(values.dir, file), "utf8"));
-  const [ui, api, plan, results, unit, blockers] = await Promise.all([
+  const optional = (file: string) => load(file).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return undefined;
+    throw error;
+  });
+  const [ui, api, plan, results, unit, blockers, inventory] = await Promise.all([
     load("ui-map.json"), load("api-surface.json"), load("test-plan.json"), load("results.json"), load("unit-coverage.json"),
-    load("automation-gaps.json").catch((error: NodeJS.ErrnoException) => {
-      if (error.code === "ENOENT") return {};
-      throw error;
-    }),
+    optional("automation-gaps.json"), optional("feature-inventory.json"),
   ]);
-  const audit: CoverageAudit = {
-    ...auditCoverage(UiMapSchema.parse(ui), ApiSurfaceSchema.parse(api), TestPlanSchema.parse(plan), runResults.parse(results),
-      z.record(z.string(), z.string().min(1)).parse(blockers)),
-    unit: await readUnitCoverage(values.dir, unit),
+  const featureEvidence = inventory === undefined ? undefined : {
+    inventory: FeatureInventorySchema.parse(inventory),
+    unitResults: await readUnitResults(values.dir, (await optional("unit-test-results.json")) ?? []),
+    triage: TriageSchema.parse(await load("triage.json")),
   };
+  const parsedPlan = TestPlanSchema.parse(plan);
+  const checkedPlan = featureEvidence ? await validateWalkthroughEvidence(values.dir, parsedPlan) : parsedPlan;
+  const coverage = auditCoverage(UiMapSchema.parse(ui), ApiSurfaceSchema.parse(api), checkedPlan, runResults.parse(results),
+    z.record(z.string(), z.string().min(1)).parse(blockers ?? {}), featureEvidence);
+  const audit: CoverageAudit = { ...coverage, unit: await readUnitCoverage(values.dir, unit) };
+  if (audit.features && parsedPlan.cases.some(({ layer }) => layer === "unit") &&
+    !Object.values(audit.unit).some((area) => !("blocked" in area) && area.lines.total > 0)) {
+    audit.features.complete = false;
+    audit.features.unresolved = [...audit.features.unresolved, "Unit cases are planned, but no source code coverage was measured."];
+  }
   const file = path.join(values.dir, "coverage-audit.json");
   await writeFile(file, JSON.stringify(audit, null, 2) + "\n", "utf8");
   process.stdout.write(`${file}\n`);
+  if (values.check && !audit.features?.complete) {
+    const summary = audit.features ? `${audit.features.tested}/${audit.features.total} features with full automated evidence, ` +
+      `${audit.features.uiTested}/${audit.features.uiTotal} user-facing features with full browser evidence, ` +
+      `${audit.features.walkthroughComplete}/${audit.features.walkthroughTotal} features with complete walkthroughs.` : "feature inventory missing.";
+    process.stderr.write(`QA coverage incomplete: ${summary} See ${file} for gaps.\n`);
+    process.exitCode = 1;
+  }
 }

@@ -1,7 +1,24 @@
 import { z } from "zod";
 
 export const RiskLevel = z.enum(["high", "medium", "low"]);
-export const TestLayer = z.enum(["api", "ui", "ui_mocked"]);
+export const TestLayer = z.enum(["api", "ui", "ui_mocked", "unit"]);
+const coverageId = z.string().regex(/^[\w.-]+$/);
+const nonBlank = z.string().trim().min(1);
+
+export const FeatureInventorySchema = z.object({
+  features: z.array(z.object({
+    id: coverageId,
+    title: nonBlank,
+    source: z.array(nonBlank).min(1),
+    userFacing: z.boolean(),
+    scenarios: z.array(z.object({
+      id: coverageId,
+      title: nonBlank,
+      layers: z.array(TestLayer).min(1),
+    })).min(1),
+  })).min(1),
+  unresolved: z.array(nonBlank),
+});
 
 export const ElementSchema = z.object({
   role: z.string(),
@@ -66,10 +83,13 @@ export const TestCaseSchema = z.object({
   risk: RiskLevel,
   why: z.string(),
   feature: z.string().optional(),
+  featureId: coverageId.optional(),
+  scenarioId: coverageId.optional(),
   preconditions: z.array(z.string()).optional(),
   steps: z.array(z.string()),
   expected: z.string(),
   result: z.string().optional(),
+  walkthrough: z.object({ observed: nonBlank, evidence: z.array(nonBlank).min(1) }).optional(),
 });
 
 export const TestPlanSchema = z.object({
@@ -95,6 +115,7 @@ export type Endpoint = z.infer<typeof EndpointSchema>;
 export type CoverageMap = z.infer<typeof CoverageMapSchema>;
 export type TestPlan = z.infer<typeof TestPlanSchema>;
 export type TestCase = z.infer<typeof TestCaseSchema>;
+export type FeatureInventory = z.infer<typeof FeatureInventorySchema>;
 export type Triage = z.infer<typeof TriageSchema>;
 
 export const TestEvidenceSchema = z.object({
@@ -106,6 +127,10 @@ export const TestEvidenceSchema = z.object({
     kind: z.enum(["real", "mocked", "setup"]),
     assertion: z.enum(["passed", "failed"]).optional(),
   })),
+  uiAssertion: z.object({
+    page: nonBlank,
+    status: z.enum(["passed", "failed"]),
+  }).optional(),
 });
 
 export type TestEvidence = z.infer<typeof TestEvidenceSchema>;
