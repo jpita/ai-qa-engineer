@@ -163,12 +163,14 @@ One-shot is the intended mode.
 
 | File | Contents |
 | --- | --- |
+| `feature-inventory.json` | Features and scenarios discovered from source, with the layers required for each |
 | `test-plan.json` | every test case: steps, expected result, risk, and the result once run |
 | `findings.json` | one entry per bug: steps, expected vs observed, API calls, screenshot path |
 | `coverage.json` | one row per backend route, with the result or why it could not be tested |
 | `unit-coverage.json` | line and branch coverage for each source project |
+| `unit-test-results.json` | Unit case IDs, outcomes, and paths to the native runner reports |
 | `results.json` | automated test results with evidence and recording paths |
-| `coverage-audit.json` | unit coverage, UI interactions, and endpoints reached and verified |
+| `coverage-audit.json` | Feature and scenario coverage, unit coverage, UI interactions, and endpoints reached and verified |
 | `bug-report-<timestamp>-<model>.html` | self-contained, screenshots embedded, opens with no server |
 
 The filename carries the timestamp and model so runs stay comparable.
@@ -176,6 +178,13 @@ The filename carries the timestamp and model so runs stay comparable.
 Focused evals instead write `result.json`, `findings.json` and a screenshot per trial, plus runner-generated grades and timing data. They do not create the full-site test plan or bug report. See the [eval output contract](EVALS.md#trial-artifacts).
 
 ## Checking the run
+
+Open **Feature coverage** in the HTML report to see which behaviors have cases,
+which were checked in the browser or over HTTP, and which still need evidence.
+For a source-backed run, the launcher checks the inventory against the plan and
+test results. An incomplete run still leaves a report. Each user-facing feature
+requires a real browser check. A confirmed product defect can show that a case
+was exercised even though the case failed.
 
 Coverage rows must equal the routes the server registers:
 
@@ -188,7 +197,7 @@ grep -rhoE '\.(get|post|put|patch|delete|all)\([^,)]*' <dir> \
 This is a starting number, not the answer. It over-counts chained calls and misses
 routes built dynamically. The real denominator comes from reading the route files.
 
-21 rows against 40 routes means half the app was tested.
+Use the API results to see which inventoried routes had a direct integration check.
 
 ## Gotchas
 

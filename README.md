@@ -2,7 +2,7 @@
 
 # ai-qa-engineer
 
-**A QA skill that helps coding agents test web apps and report bugs with evidence.**
+**Build and run a comprehensive functional test suite for a web app.**
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Playwright](https://img.shields.io/badge/browser-Playwright-2EAD33?logo=playwright&logoColor=white)](https://playwright.dev)
@@ -12,9 +12,14 @@
 
 </div>
 
-Give your agent a web app and its source code. The skill guides it through reviewing
-the code, running unit tests, checking browser and API behavior, and generating and
-running a Playwright regression suite. You get a bug report and measured coverage.
+Give your coding agent a web app’s source code and a running test instance. It
+maps the app, writes and runs unit tests, works through a browser and API test
+plan, and generates and runs a Playwright regression suite. You get reusable
+tests, a bug report with evidence, and an audit of what the tests covered.
+
+The benchmark goal is to complete the same first-pass scope as a five-person QA
+team in under an hour. A comparison on the same app and test scope would measure
+elapsed time, confirmed defects, and remaining coverage gaps.
 
 Use it to check sign-up, forms, search, saved data, calculations, and other features
 that should work for a user. It focuses on functional correctness. Security testing
@@ -138,8 +143,10 @@ that could not be tested remain visible as coverage gaps.
 
 The agent turns the plan into reusable Playwright UI and API integration tests,
 runs them, and triages failures. Playwright keeps browser videos for passing and
-failing tests, plus screenshots on failure. The audit measures what the automated
-suites exercised against the inventory of controls and endpoints.
+failing tests, plus screenshots on failure. The audit checks every inventoried
+feature for planned cases and execution evidence. Each user-facing feature needs a
+real browser test. The report also shows unit coverage, API checks, and the UI
+controls the tests used.
 
 ## Output files
 
@@ -149,8 +156,10 @@ suites exercised against the inventory of controls and endpoints.
 | `findings.json` | Reproduced bugs and supporting evidence |
 | `coverage.json` | Backend routes, test status, and reasons for gaps |
 | `unit-coverage.json` | Frontend and backend unit coverage and links to the raw reports |
+| `feature-inventory.json` | Source-backed features, scenarios, and the test layers they require |
+| `unit-test-results.json` | Unit case outcomes and paths to native runner results |
 | `results.json` | Automated test outcomes, artifact paths, and recorded coverage evidence |
-| `coverage-audit.json` | Unit, UI interaction, and API coverage for a source-backed run |
+| `coverage-audit.json` | Planned and tested features, browser coverage by feature, and unit, UI interaction, and API coverage |
 | `bug-report-<date>-<model>.html` | Standalone report with embedded screenshots |
 | `specs/` | Automated Playwright UI and API integration tests |
 | `triage.json` | Explanations and evidence for failed regression tests |
