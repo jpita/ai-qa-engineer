@@ -21,7 +21,8 @@ Think like a careful user and a careful tester, not an attacker.
 
 Get a feel for the whole application, not a sample. Coverage and thoroughness beat speed.
 
-- Read the whole codebase, frontend and backend. Enumerate every feature a user can reach and every backend route the server registers. That list is your denominator.
+- Inventory product features and their distinct behaviors from source and the running app before writing tests. The feature inventory supplies the denominator for the plan and executable tests.
+- Write concrete cases for every inventoried behavior. Give every user-facing feature real browser automation. Use direct API integration tests for backend contracts and unit tests for isolated business rules.
 - Exercise every feature and route against the running app. A bug counts once a test reproduces it.
 - Account for everything. `coverage.json` has one row per route; a route you could not test is recorded with the reason, never dropped silently.
 - Account for every item in the map, with an execution result or a specific reason it was blocked.
@@ -93,7 +94,7 @@ The methodology is what matters, not the exact tool:
 
 Review frontend and backend business rules, rendering conditions, handlers, and persistence. Record suspected functional defects with their source location and expected behavior. Use them to choose unit tests and live cases. Build the inventory independently of the automated suite:
 
-- **Feature list** — every user-facing feature (register, login, create X, edit X, delete X, search, checkout, etc.) and the page it lives on.
+- **Feature list** — every action or outcome the app supports. List create, edit, delete, filtering, pagination, toggles, and other independently testable behaviors. Read route registration, UI components and conditions, and backend rules. Trace each editable field to its save and read-back behavior. Check logged-out and logged-in navigation, ownership, empty and populated states, confirmation and cancellation, and conditional interactions. Use both source and browser evidence to reconcile the inventory. Record inaccessible states, uncertain requirements, and unexplained omissions under `unresolved`.
 - **Route list** — every backend route the server registers. Read the entry file plus every handler. Enumerate ALL of them; the count is your denominator. A quick way to get the full count before reading handlers, adapt to the framework:
 
 ```bash
@@ -109,9 +110,26 @@ Map controls from frontend source, including reusable components. Compare agains
 
 Write `ui-map.json` (pages, elements, observed calls) and `api-surface.json` (one entry per route: method, path, what it does, required fields, the status codes the handler can really return, whether it needs auth). Do not invent a status code or a validation rule you did not read in the handler; leave it blank and note the gap.
 
+Write `feature-inventory.json` with a stable ID, short title, and repo-relative source references for each feature. For each feature, record its specific scenarios and the layers needed to test them. Include the normal workflow and the applicable invalid input, boundary, persistence, and ownership cases. Use `ui` for behaviors a user can exercise in the real app, `api` for direct endpoint checks, `unit` for isolated rules, and `ui_mocked` for conditions that require a substitute response. Every `userFacing` feature needs a real `ui` scenario. Use separate scenarios for distinct expected outcomes, including failures that a user should see.
+
+```json
+{
+  "features": [{
+    "id": "profile-bio",
+    "title": "Edit and save a profile bio",
+    "source": ["src/pages/ProfileSettings.tsx", "server/profile.ts"],
+    "userFacing": true,
+    "scenarios": [{ "id": "save-and-reload", "title": "The new bio survives a reload", "layers": ["ui", "api"] }]
+  }],
+  "unresolved": []
+}
+```
+
 ## Stage 2 — Write and run unit tests
 
 Use the test runner and coverage tooling for each source project's stack. Add focused tests for business rules, validation, calculations, boundaries, and suspected defects. Derive expected results from the requirements and inputs. Write reusable tests in the test checkout and run them with isolated fixtures or test doubles. Collect line and branch coverage from the unit run and keep the runner's raw reports with the QA results. Include eligible source files the suite never imports if the coverage tool supports it.
+
+Give each unit test a stable case ID and prefix its runner-visible test name with that ID followed by a colon. Preserve the native report with test names and verdicts. Write `unit-test-results.json` as an array such as `[{"caseId":"bio-unit-01","status":"passed","report":"unit/vitest-results.json"}]`. Each `report` points to the raw runner result inside the QA output directory. Include the corresponding `unit` cases in the plan. Review the per-file coverage and add meaningful tests for uncovered app rules and branches, then rerun and keep the final reports.
 
 Write `unit-coverage.json` with `frontend` and `backend` entries. For an Istanbul JSON summary, use `{"command":"…","report":"relative/path/to/coverage-summary.json","format":"istanbul"}` and let the audit read its totals. For another format, include `lines` and `branches` with the runner's measured `covered` and `total` counts alongside `command` and `report`. If a component cannot produce coverage, use `{"blocked":"specific reason"}`. Leave a failing test for a confirmed defect and preserve its runner output.
 
@@ -119,7 +137,7 @@ Write `unit-coverage.json` with `frontend` and `backend` entries. For an Istanbu
 
 Before the live walkthrough, write `test-plan.json` so a person can execute each case from its setup, specific inputs, ordered steps, and expected outcome.
 
-- Cover every feature and route from Stage 1. Include direct API cases for each reachable endpoint. Name inventory gaps and specific blockers in `summary`.
+- Link every case by `featureId` and `scenarioId`. Write cases for every layer listed for each scenario and direct API cases for each inventoried endpoint. Put the API method and templated path from `api-surface.json` in each API case's `endpoint`. Review the inventory against the plan before the walkthrough.
 - For each feature, write the cases from "What to test" above that apply: happy path, negative path, edge, state and persistence, correct user's data, regression.
 - Pick the layer per case: `ui` for a flow a user performs, `api` for bad payloads and status codes, `ui_mocked` for a server failure the real backend will not produce on demand.
 - Rank by risk. `high` is a feature where a bug loses data, blocks a core flow, or affects every user.
@@ -130,15 +148,17 @@ Before the live walkthrough, write `test-plan.json` so a person can execute each
   "riskAreas": [ { "area": "Settings", "risk": "high", "reason": "saves the account password" } ],
   "cases": [ {
     "id": "settings-03",
-    "title": "Saving the profile with the password field empty keeps the old password",
+    "title": "Saving a new profile bio survives a reload",
     "feature": "Profile settings",
+    "featureId": "profile-bio",
+    "scenarioId": "save-and-reload",
     "preconditions": ["A disposable test account exists with a known password"],
     "layer": "ui",
     "endpoint": "PUT /api/user",
     "risk": "high",
     "why": "every profile edit goes through this form",
-    "steps": ["Log in", "Open Settings", "Change only Bio, leave Password empty, click Update", "Log out and log in with the old password"],
-    "expected": "Login succeeds with the old password"
+    "steps": ["Log in", "Open Settings", "Set Bio to 'I write test cases' and click Update", "Reload Settings"],
+    "expected": "The Bio field still shows 'I write test cases'"
   } ] }
 ```
 
@@ -146,11 +166,11 @@ Leave `result` empty now. Stage 4 fills it.
 
 ## Stage 4 — Test every feature
 
-Run every case in `test-plan.json` against the running app. For a real user flow, drive it in the browser; for direct API behaviour, use HTTP.
+Walk through every browser and API case in `test-plan.json` against the running app. Drive the browser for user workflows and use HTTP for direct API checks. Unit cases use the stack's unit runner in Stage 2.
 
-After each case, set its `result` to `pass`, `fail`, or `not run: <reason>`. Record reproduced product defects in `findings.json` using the case ID. Use a disposable app instance and isolated test data.
+After each case, set its `result` to `pass`, `fail`, or `not run: <reason>`. For a completed walkthrough case, add `walkthrough` with `observed` (the actual visible behavior or HTTP outcome) and `evidence` (relative paths to saved snapshots, screenshots, or sanitized request/response records). Leave these fields out for cases you could not walk through. Playwright Test results belong in `results.json`. Record reproduced product defects in `findings.json` using the case ID. Use a disposable app instance and isolated test data.
 
-When testing shows something the plan missed, add a case for it to `test-plan.json`, run it, and record the result. The plan at the end is the plan you actually ran.
+When testing shows something the plan missed, add it to `feature-inventory.json` and `test-plan.json`, run it, and record the result. Record walkthrough results from the walkthrough itself.
 
 A bug counts only if you reproduced it live. Capture the evidence as you go:
 
@@ -160,7 +180,7 @@ A bug counts only if you reproduced it live. Capture the evidence as you go:
 
 ## Stage 5 — Build and run the regression suite
 
-Automate the runnable cases in `test-plan.json` with Playwright Test. Use UI tests for user flows and direct API integration tests for response and persistence behavior. Record a reason in `automation-gaps.json` keyed by case ID for any case you cannot automate. Keep app setup and data isolation repeatable. Use one reason to fail per test and prefix titles with the plan ID, such as `settings-03: saving the profile keeps the old password`. Tests for confirmed defects assert the expected behavior. Wait for a response or the expected UI state instead of using fixed sleeps.
+Automate the browser and API cases in `test-plan.json` with Playwright Test. Use UI tests for user flows and direct API integration tests for response and persistence behavior. Record a reason in `automation-gaps.json` keyed by case ID for any case you cannot automate. Keep app setup and data isolation repeatable. Use one reason to fail per test and prefix titles with the plan ID, such as `settings-03: saving the profile keeps the old password`. Tests for confirmed defects assert the expected behavior. Wait for a response or the expected UI state instead of using fixed sleeps.
 
 Use role and label locators for UI cases, `request` for direct API calls, and `page.route()` for mocked UI cases. Assert status, response data, and state as appropriate. Set `retries: 0`, `screenshot: "only-on-failure"`, `video: "on"`, and `trace: "retain-on-failure"` in the Playwright config.
 
@@ -170,11 +190,14 @@ Enable runtime coverage while generating the tests. Write one JSON document per 
 {
   "caseId": "settings-03",
   "controls": [{ "page": "/settings", "selector": "#bio" }],
-  "requests": [{ "method": "PUT", "path": "/api/user", "kind": "real", "assertion": "passed" }]
+  "requests": [{ "method": "PUT", "path": "/api/user", "kind": "real", "assertion": "passed" }],
+  "uiAssertion": { "page": "/settings", "status": "passed" }
 }
 ```
 
 Emit a case record when its test body starts. Record a control after its click, fill, selection, or toggle executes, using the matching page and selector from `ui-map.json`. Record actual first-party responses as `real`, `mocked`, or `setup`. Use the observed request method and URL path. Add `assertion: "passed"` or `"failed"` only after a response or persisted-state assertion executes. Save interaction and request evidence as it happens so an ensuing assertion failure preserves earlier evidence. Keep request bodies, tokens, and test input values out of coverage evidence.
+
+For each UI case, record `uiAssertion` from the live page after evaluating the case's expected visible behavior. Record `failed` when that assertion fails, then rethrow so the runner records the failure. For each direct API case, record the assertion result on the real request to its planned endpoint. A setup action, navigation by itself, or a test that never reached its assertion does not satisfy the feature audit. A failing case can satisfy it when the assertion ran and triage independently confirmed a product defect.
 
 Run the suite with the helper to keep its output, screenshots, videos, and traces under the QA output directory.
 
@@ -216,7 +239,7 @@ Write `findings.json` and `coverage.json` using the execution evidence. Fill eve
 
 The number of coverage rows must equal the number of routes the server registers. Fewer means you missed routes; go back to Stage 1.
 
-For a source-backed run, generate `coverage-audit.json` with `npm run coverage-audit -- --dir <qa-output>`. Report unit line and branch coverage, UI control interaction coverage, and endpoints reached and verified. Use the inventory for the denominators. Keep unresolved controls, ambiguous route matches, unexecuted cases, and missing evidence visible. Report numbers as measured over the documented scope. After a URL-only walkthrough, report coverage as unknown.
+For a source-backed run, run `npm run coverage-audit -- --dir <qa-output> --check`. Review the feature rows and fix gaps by adding or correcting the plan, tests, or evidence. Run the affected tests again and regenerate the audit from the resulting files. Finish with a complete audit or report exactly which items are blocked. Include feature coverage, unit line and branch coverage, UI control interactions, and endpoints reached and verified. After a URL-only walkthrough, report source-backed coverage as unknown.
 
 Build the HTML from the plan, findings, and available automated results. The HTML opens locally, embeds finding screenshots, and links to the audit and the automation artifacts beside the report. Include any blockers and reasons for uncovered features in the delivered files.
 
