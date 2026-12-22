@@ -78,7 +78,7 @@ log "app up at $BASE_URL"
 SKILL="$(cat "$SKILL_FILE")"
 if [ -n "$APP_SOURCE" ]; then
   SCOPE="Source checkout or Git URL: $APP_SOURCE
-Run all six stages, including unit tests, the live walkthrough, and automated Playwright UI and API integration tests. Run coverage-audit before rendering the final report."
+Run all six stages, including unit tests, the live walkthrough, and automated Playwright UI and API integration tests. Run coverage-audit --check before rendering the final report. Use its feature and scenario gaps to expand and rerun the suite."
 else
   SCOPE="Run a URL-only walkthrough. Mark source-based coverage unknown."
 fi
@@ -161,7 +161,10 @@ log "findings.json=$F coverage.json=$C report=${R:-NONE}"
 if [ "$AGENT_STATUS" -eq 0 ] && [ -n "${RUN_MARKER:-}" ]; then
   required=(test-plan.json findings.json coverage.json results.json triage.json "${R:-bug-report.html}")
   if [ -n "$APP_SOURCE" ]; then
-    required+=(ui-map.json api-surface.json unit-coverage.json coverage-audit.json)
+    required+=(feature-inventory.json ui-map.json api-surface.json unit-coverage.json coverage-audit.json)
+    if [ -f "$OUT_DIR/unit-test-results.json" ]; then
+      required+=(unit-test-results.json)
+    fi
   fi
   node --input-type=module - "$RUN_MARKER" "${required[@]}" <<'JS' || AGENT_STATUS=1
 import { statSync } from 'node:fs';
@@ -175,5 +178,8 @@ for (const file of artifacts) {
   }
 }
 JS
+fi
+if [ "$AGENT_STATUS" -eq 0 ] && [ -n "$APP_SOURCE" ]; then
+  npm --prefix "$REPO" run coverage-audit -- --dir "$OUT_DIR" --check || AGENT_STATUS=1
 fi
 exit "$AGENT_STATUS"
