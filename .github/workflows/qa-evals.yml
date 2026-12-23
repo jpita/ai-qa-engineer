@@ -1,0 +1,132 @@
+name: Agent evals
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Claude model for the agent
+        type: string
+        default: claude-haiku-5-5
+      effort:
+        description: Reasoning effort for the agent
+        type: choice
+        default: low
+        options:
+          - low
+          - medium
+          - high
+          - xhigh
+          - max
+      task:
+        description: Eval task
+        type: choice
+        default: all
+        options:
+          - all
+          - profile
+          - calculation
+      trials:
+        description: Attempts per task and app state
+        type: string
+        default: "1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qa-evals
+  cancel-in-progress: false
+
+jobs:
+  evals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      EVAL_MODEL: ${{ inputs.model }}
+      EVAL_TASK: ${{ inputs.task }}
+      EVAL_TRIALS: ${{ inputs.trials }}
+      CLAUDE_CODE_EFFORT_LEVEL: ${{ inputs.effort }}
+    steps:
+      - name: Check out this repo
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install the helpers and the browser
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Install Claude Code
+        run: npm install -g @anthropic-ai/claude-code@latest
+
+      - name: Run the evals
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          node scripts/follow-agent.mjs &
+          follower=$!
+          status=0
+          npm run eval:run -- --task "$EVAL_TASK" --trials "$EVAL_TRIALS" --agent claude --model "$EVAL_MODEL" --timeout 180 \
+            --command 'claude -p "$(cat "$QA_EVAL_PROMPT_FILE")" --model "$QA_EVAL_MODEL" --tools Read,Write,Bash --allowedTools Read Write Bash --strict-mcp-config --setting-sources "" --output-format json' || status=$?
+          sleep 3
+          kill "$follower" 2>/dev/null || true
+          exit "$status"
+
+      - name: Remove the token from the output files
+        if: always()
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          mkdir -p runs/evals
+          python3 - <<'PY'
+          import os
+          token = os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", "").encode()
+          changed = 0
+          if token:
+              for folder, _, names in os.walk("runs/evals"):
+                  for name in names:
+                      path = os.path.join(folder, name)
+                      if os.path.islink(path):
+                          continue
+                      with open(path, "rb") as handle:
+                          data = handle.read()
+                      if token in data:
+                          with open(path, "wb") as handle:
+                              handle.write(data.replace(token, b"[removed]"))
+                          changed += 1
+          print(f"files with the token removed: {changed}")
+          PY
+
+      - name: Write the job summary
+        if: always()
+        run: |
+          node - <<'JS' >> "$GITHUB_STEP_SUMMARY"
+          const fs = require("node:fs");
+          const path = require("node:path");
+          const root = "runs/evals";
+          const lines = ["## Agent evals", "", `- Model requested: \`${process.env.EVAL_MODEL}\``, `- Effort requested: \`${process.env.CLAUDE_CODE_EFFORT_LEVEL}\``];
+          const runs = fs.existsSync(root) ? fs.readdirSync(root).filter((name) => fs.existsSync(path.join(root, name, "summary.json"))).sort() : [];
+          if (runs.length === 0) {
+            lines.push("- Result: no `summary.json`");
+          } else {
+            const summary = JSON.parse(fs.readFileSync(path.join(root, runs[runs.length - 1], "summary.json"), "utf8"));
+            lines.push(`- Result: ${summary.passed} of ${summary.total} trials passed`, "", "| Task | App state | Trial | Result |", "| --- | --- | --- | --- |");
+            for (const row of summary.rows) lines.push(`| ${row.task} | ${row.variant} | ${row.trial} | ${row.passed ? "pass" : "fail"} |`);
+          }
+          console.log(lines.join("\n"));
+          JS
+
+      - name: Save the eval output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-output
+          path: |
+            runs/evals
+            !runs/evals/**/node_modules/**
+          if-no-files-found: warn
+          retention-days: 30
