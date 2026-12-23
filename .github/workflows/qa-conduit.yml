@@ -111,7 +111,16 @@ jobs:
         working-directory: ai-qa-engineer
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-        run: ./scripts/run-agent.sh claude --source "$GITHUB_WORKSPACE/conduit"
+        run: |
+          node scripts/follow-agent.mjs &
+          follower=$!
+          status=0
+          ./scripts/run-agent.sh claude --source "$GITHUB_WORKSPACE/conduit" || status=$?
+          sleep 3
+          kill "$follower" 2>/dev/null || true
+          echo "----- end of run.log -----"
+          tail -n 60 "$OUT_DIR/run.log" 2>/dev/null || true
+          exit "$status"
 
       - name: Remove the token from the output files
         if: always()
@@ -182,6 +191,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: qa-output
-          path: qa-output
+          path: |
+            qa-output
+            !qa-output/**/node_modules/**
           if-no-files-found: warn
           retention-days: 30
