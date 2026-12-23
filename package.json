@@ -9,6 +9,7 @@
     "coverage": "tsx scripts/coverage.ts",
     "coverage-audit": "tsx scripts/coverage-audit.ts",
     "run-specs": "tsx scripts/run.ts",
+    "lint-specs": "tsx scripts/lint-specs.ts",
     "report": "tsx scripts/report.ts",
     "validate": "tsx scripts/validate.ts",
     "app:up": "docker compose up -d --wait",
