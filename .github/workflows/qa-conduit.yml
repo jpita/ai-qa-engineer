@@ -10,7 +10,7 @@ on:
       effort:
         description: Reasoning effort for the agent
         type: choice
-        default: high
+        default: low
         options:
           - low
           - medium
