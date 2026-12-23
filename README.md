@@ -208,6 +208,7 @@ full-app coverage, report quality, or generated regression tests.
 ## Documentation
 
 - [Full setup guide](docs/QUICKSTART.md): agent setup, target apps, and launchers.
+- [Run it unattended](docs/QUICKSTART.md#run-it-unattended): CI jobs and Claude scheduled tasks.
 - [QA skill](SKILL.md): testing instructions and report requirements.
 - [Evaluation guide](docs/EVALS.md): local agent assessments and evidence checks.
 - [Harbor guide](docs/HARBOR.md): container setup, authentication, and comparisons.

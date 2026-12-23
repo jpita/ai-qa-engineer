@@ -232,6 +232,121 @@ BASE_URL=http://localhost:3000 ./scripts/preflight.sh all
 It asks each agent for the page `<title>`, which only comes back right with a
 working model and a working browser. Run it after any change to `models.env`.
 
+## Run it unattended
+
+- `scripts/run-agent.sh` runs the full pass with no person at the keyboard.
+- Status: these steps come from the launcher script. No CI job has run them yet.
+
+### In a CI job
+
+1. Clone this repo on the runner and install the helpers.
+
+   ```bash
+   git clone https://github.com/jpita/ai-qa-engineer.git && cd ai-qa-engineer && npm install && npx playwright install chromium
+   ```
+
+2. Install Claude Code.
+
+   ```bash
+   npm install -g @anthropic-ai/claude-code@latest
+   ```
+
+3. Store the Claude API key as a CI secret and expose it to the job as `ANTHROPIC_API_KEY`.
+
+4. Check out your app, start it, and wait until it answers `200` at `BASE_URL`.
+
+5. Run the launcher.
+
+   ```bash
+   NO_SANDBOX=1 BASE_URL=http://localhost:3000 APP_NAME=my-app OUT_DIR="$PWD/qa-output" ./scripts/run-agent.sh claude --source /path/to/app
+   ```
+
+6. Save `qa-output` as a job artifact. It holds the HTML report, the JSON files and `run.log`.
+
+| Setting | What it does |
+| --- | --- |
+| `NO_SANDBOX=1` | Skips the sandbox. The sandbox uses `sandbox-exec`, which exists only on macOS. |
+| `MODEL_CLAUDE` | Picks the model. The default is in [`scripts/models.env`](../scripts/models.env). |
+| `OUT_DIR` | Where the results go. The default is `runs/<agent>` in this repo. |
+| `APP_NAME` | The name shown in the report. |
+
+| Launcher exit code | Meaning |
+| --- | --- |
+| `1`, before the agent starts | The app did not answer `200` at `BASE_URL`. |
+| Not `0`, after the agent ends | The agent CLI failed, a result file is missing, or `coverage-audit --check` found a gap. |
+| `0` | Every result file exists and the audit is complete. |
+
+- Bugs do not change the exit code. A person reads the report.
+- The launcher runs the agent with approval prompts off. Read the [warning](#warning) before you give the job any secret.
+
+<details>
+<summary>Example GitHub Actions job (not run yet)</summary>
+
+```yaml
+name: qa
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 3 * * *"
+jobs:
+  qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: app
+      - uses: actions/checkout@v4
+        with:
+          repository: jpita/ai-qa-engineer
+          path: ai-qa-engineer
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install && npx playwright install --with-deps chromium
+        working-directory: ai-qa-engineer
+      - run: npm install -g @anthropic-ai/claude-code@latest
+      - name: Start the app
+        run: echo "Replace this step with the command that starts your app on port 3000"
+      - name: Run the QA pass
+        working-directory: ai-qa-engineer
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          NO_SANDBOX: "1"
+          BASE_URL: http://localhost:3000
+          APP_NAME: my-app
+          OUT_DIR: ${{ github.workspace }}/qa-output
+        run: ./scripts/run-agent.sh claude --source "$GITHUB_WORKSPACE/app"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa-output
+          path: qa-output
+```
+
+</details>
+
+### As a Claude scheduled task
+
+1. Install the skill. See [step 3 of the README](../README.md#3-install-the-skill).
+
+2. In the Claude desktop app, open the Code tab, click **Scheduled**, then **New task**. See the [scheduled tasks guide](https://code.claude.com/docs/en/desktop-scheduled-tasks).
+
+3. Pick your app's folder as the task folder, then paste this prompt with your own values.
+
+   ```text
+   Start the app with <your start command> and wait until http://localhost:3000 answers.
+   Run /ai-qa-engineer --url http://localhost:3000 --source <absolute path to the app>.
+   Stop the app after the report is written.
+   ```
+
+4. Pick the schedule, for example daily.
+
+5. Click **Run now** one time and answer each permission prompt, so later runs do not stop on one.
+
+- A desktop task runs only while the desktop app is open and the computer is awake.
+- A cloud scheduled task starts from a fresh clone with no local files. That setup is not tested here.
+
 ## Warning
 
 Every command here bypasses approval prompts: the agent gets your shell, your permissions, for the length of the run. Fine on a personal machine with a throwaway app. Not fine where `$HOME` holds SSH keys and cloud credentials — see [SANDBOX-MACOS.md](SANDBOX-MACOS.md).
