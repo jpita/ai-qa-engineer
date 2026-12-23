@@ -11,6 +11,7 @@ const root = values.root ?? path.join(process.env.CLAUDE_CONFIG_DIR ?? path.join
 const since = values.since === undefined ? Date.now() : Number(values.since);
 const quietAfterMs = 60_000;
 const files = new Map();
+const seen = new Set();
 let lastStep = Date.now();
 let lastNotice = Date.now();
 
@@ -53,7 +54,10 @@ function show(line) {
   }
   if (entry.message?.role !== "assistant" || !Array.isArray(entry.message.content)) return;
   const who = entry.isSidechain ? "subagent" : "agent";
-  for (const block of entry.message.content) {
+  for (const [index, block] of entry.message.content.entries()) {
+    const key = block.id ?? `${entry.message.id ?? entry.uuid}:${index}:${block.type}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
     if (block.type === "text" && block.text.trim()) {
       console.log(`[${stamp()}] ${who} says: ${clean(block.text, 240)}`);
     } else if (block.type === "tool_use") {
