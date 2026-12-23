@@ -55,7 +55,7 @@ function show(line) {
   if (entry.message?.role !== "assistant" || !Array.isArray(entry.message.content)) return;
   const who = entry.isSidechain ? "subagent" : "agent";
   for (const [index, block] of entry.message.content.entries()) {
-    const key = block.id ?? `${entry.message.id ?? entry.uuid}:${index}:${block.type}`;
+    const key = block.id ?? `${entry.message.id ?? entry.uuid}:${index}:${block.type}:${block.text ?? ""}`;
     if (seen.has(key)) continue;
     seen.add(key);
     if (block.type === "text" && block.text.trim()) {
