@@ -50,6 +50,30 @@ Chase the odd detail. The bug is usually the small thing that looked slightly wr
 - **Playwright MCP gotcha:** a `page.on('response', ...)` listener does not survive between separate tool calls. To inspect the calls an action made, use the network-requests tool immediately after the action, not a listener set up in a prior call.
 - **A refactor or migration is never "nothing to test".** It changes what the user sees and can regress. Regression is the whole point of testing one.
 
+## Test automation good practices
+
+These rules apply to every automated test in a run: unit, API and browser.
+
+- **Test what the user sees.** Assert visible text, page state and API responses. Do not assert CSS classes, internal function names or other implementation details.
+- **Find elements the way a user does.** Use `getByRole`, `getByLabel` and `getByText`, then a test id. Narrow a match with `.filter({ hasText })`. Do not use XPath or selectors built from CSS classes.
+- **One test, one behavior.** A test has one reason to fail. Its title starts with the plan ID and states the expected outcome.
+- **Each test owns its data.** Create a new user and unique names inside the test or its setup. A test must pass alone, in any order, and when it runs two times.
+- **Related tests on the same page share one page.** When several cases check the same page in the same state, open the page one time in `test.beforeAll` with `browser.newPage()`. Sign in and go to the page there, and close it in `test.afterAll`. The tests in the group use that shared page, not the `page` fixture. This removes a sign-in and a page load from every test in the group.
+- **A shared page group has a fixed starting state.** Each test starts from the state that `beforeAll` leaves and puts the page back in that state before it ends. The tests in the group pass in any order. A test that changes data that another test reads gets its own page.
+- **Do not use serial mode for a shared page group.** In serial mode, one failed test stops the group, the later cases do not run, and the audit counts them as not tested. In the default mode, Playwright starts a new worker after a failure, runs `beforeAll` again and continues with the next test. A shared page has no video. A failed test in the group still gets a screenshot and a trace.
+- **Set up through the API, test through the UI.** Create users and records with `request`. Use the browser for the behavior under test, not for every setup step.
+- **Never write to the app's database or files.** Create and remove data through the UI or the API only. When a defect leaves data that breaks later tests, report the defect and give the later tests new data.
+- **Let Playwright wait.** An action waits until its element is visible, stable and enabled. After an action, wait for one named thing: the response to the request that the action sends, with `page.waitForResponse`, or the element that changes, with a web-first `expect`.
+- **No sleeps and no idle loops.** Do not use `waitForTimeout`, `networkidle`, or a helper that polls until the page looks idle. A helper of that kind can run to its limit after every action and make each test take most of a minute.
+- **Use assertions that retry.** Write `await expect(locator).toHaveText(...)`. Do not write `expect(await locator.innerText())`, which reads one time and does not wait.
+- **A wait must not hide a failure.** When the expected thing does not come, the test fails and names what it saw. Do not catch a timeout and continue. Do not return an empty value for an element that is missing.
+- **Keep the default timeouts.** Playwright allows 30 seconds per test and 5 seconds per assertion. Change one only after you measure that it is not enough, and write the measured number in a comment next to it.
+- **Put the wait where the action is.** When a helper does an action, the same helper waits for its result. Then one fix covers every test that calls it.
+- **Mock only what the app does not own.** Use `page.route()` for third-party services and for states that you cannot create. Mark such a case as mocked. A mocked case does not replace a real one.
+- **A test for a defect asserts the expected behavior.** It fails until the defect is fixed. Do not change the assertion to match the bug.
+- **No retries and no skips to get a green run.** Keep `retries: 0`. A test that passes only some of the time is a test bug: fix it or record it in `automation-gaps.json`.
+- **Keep the suite fast.** A passing browser test against a local app takes a few seconds. If one takes more than 10 seconds, find the slow step in its trace and fix the test before you run the full suite.
+
 ## Required tooling: eyes on the UI, not just the API
 
 Every agent in a run must have the SAME tools, or the comparison measures the setup, not the agent. Testing frontend features needs a real browser. A **Playwright MCP server** (or equivalent) is required, not optional:
@@ -180,7 +204,9 @@ A bug counts only if you reproduced it live. Capture the evidence as you go:
 
 ## Stage 5 — Build and run the regression suite
 
-Automate the browser and API cases in `test-plan.json` with Playwright Test. Use UI tests for user flows and direct API integration tests for response and persistence behavior. Record a reason in `automation-gaps.json` keyed by case ID for any case you cannot automate. Keep app setup and data isolation repeatable. Use one reason to fail per test and prefix titles with the plan ID, such as `settings-03: saving the profile keeps the old password`. Tests for confirmed defects assert the expected behavior. Wait for a response or the expected UI state instead of using fixed sleeps.
+Automate the browser and API cases in `test-plan.json` with Playwright Test. Use UI tests for user flows and direct API integration tests for response and persistence behavior. Record a reason in `automation-gaps.json` keyed by case ID for any case you cannot automate. Keep app setup and data isolation repeatable. Use one reason to fail per test and prefix titles with the plan ID, such as `settings-03: saving the profile keeps the old password`. Tests for confirmed defects assert the expected behavior.
+
+Follow the rules in "Test automation good practices" for every test in the suite. The `run-specs` helper checks the spec files against those rules before it starts Playwright. It stops when it finds a sleep, an idle wait, a write to the app's database, a retry setting or a focused test, and it prints each line to fix. Run the check alone with `npm run lint-specs -- --specs <absolute-spec-directory>`. After a run, the helper lists each passing test that took more than 10 seconds.
 
 Use role and label locators for UI cases, `request` for direct API calls, and `page.route()` for mocked UI cases. Assert status, response data, and state as appropriate. Set `retries: 0`, `screenshot: "only-on-failure"`, `video: "on"`, and `trace: "retain-on-failure"` in the Playwright config.
 
@@ -199,11 +225,15 @@ Emit a case record when its test body starts. Record a control after its click, 
 
 For each UI case, record `uiAssertion` from the live page after evaluating the case's expected visible behavior. Record `failed` when that assertion fails, then rethrow so the runner records the failure. For each direct API case, record the assertion result on the real request to its planned endpoint. A setup action, navigation by itself, or a test that never reached its assertion does not satisfy the feature audit. A failing case can satisfy it when the assertion ran and triage independently confirmed a product defect.
 
-Run the suite with the helper to keep its output, screenshots, videos, and traces under the QA output directory.
+Before the full run, run two or three browser cases that you expect to pass. If one takes more than 10 seconds, find the slow step in its trace and fix the test first.
+
+Run the suite with the helper to keep its output, screenshots, videos, and traces under the QA output directory. Run it one time, as one command that you wait for, and send its output to `playwright-run.log` in the QA output directory so that a person who follows the run sees the progress.
 
 ```bash
-npm run run-specs -- --specs <absolute-spec-directory> --url <app-url> --out <qa-output>/results.json
+npm run run-specs -- --specs <absolute-spec-directory> --url <app-url> --out <qa-output>/results.json > <qa-output>/playwright-run.log 2>&1
 ```
+
+Do not start the suite in the background and wait for `results.json` in a loop. If the command ends before the suite does, read `playwright-run.log` and the saved traces for the slow or stuck cases and fix them. Do not start the same suite again without a change.
 
 For a custom Playwright config, pass `--config <path>` and provide the spec selection as Playwright's positional path filter. A failed test yields a nonzero exit and still writes its result. If setup prevents any test from running, record the specific blocker and use `[]` in `results.json` so the audit shows missing execution. Triage failures as `product_bug`, `test_bug`, `environment`, or `inconclusive` and save the evidence in `triage.json`.
 
