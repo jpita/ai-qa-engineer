@@ -1,0 +1,187 @@
+name: QA pass on Conduit
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Claude model for the agent
+        type: string
+        default: claude-haiku-5-5
+      effort:
+        description: Reasoning effort for the agent
+        type: choice
+        default: high
+        options:
+          - low
+          - medium
+          - high
+          - xhigh
+          - max
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qa-conduit
+  cancel-in-progress: false
+
+jobs:
+  qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      BASE_URL: http://localhost:3000
+      BACKEND_URL: http://localhost:3001
+      APP_NAME: conduit
+      OUT_DIR: ${{ github.workspace }}/qa-output
+      NO_SANDBOX: "1"
+      MODEL_CLAUDE: ${{ inputs.model }}
+      CLAUDE_CODE_EFFORT_LEVEL: ${{ inputs.effort }}
+    steps:
+      - name: Check out this repo
+        uses: actions/checkout@v4
+        with:
+          path: ai-qa-engineer
+
+      - name: Check out Conduit
+        uses: actions/checkout@v4
+        with:
+          repository: TonyMckes/conduit-realworld-example-app
+          ref: 5e127d8569b300e0a21dc2c20ea680da4967b1aa
+          path: conduit
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install the QA helpers and the browsers
+        working-directory: ai-qa-engineer
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          google-chrome --version || npx playwright install chrome
+
+      - name: Install Claude Code
+        run: npm install -g @anthropic-ai/claude-code@latest
+
+      - name: Set up Conduit with SQLite
+        working-directory: conduit
+        run: |
+          npm install
+          npm install -w backend sqlite3
+          printf '%s\n' 'PORT=3001' 'JWT_KEY=ci_only' 'DEV_DB_DIALECT=sqlite' 'DEV_DB_STORAGE=./dev.sqlite' > backend/.env
+          node - <<'JS'
+          const fs = require("node:fs");
+          const file = "backend/config/config.js";
+          const anchor = "dialect: process.env.DEV_DB_DIALECT,";
+          const source = fs.readFileSync(file, "utf8");
+          if (!source.includes(anchor)) throw new Error(`${file} has no line "${anchor}"`);
+          fs.writeFileSync(file, source.replace(anchor, `${anchor}\n    storage: process.env.DEV_DB_STORAGE,`));
+          JS
+          node -e 'if (!("storage" in require("./backend/config/config.js").development)) process.exit(1)'
+          npm run sqlz -- db:migrate
+
+      - name: Start Conduit and wait until it answers
+        working-directory: conduit
+        run: |
+          nohup npm run dev > "$RUNNER_TEMP/conduit.log" 2>&1 &
+          front=000
+          back=000
+          for attempt in $(seq 1 60); do
+            front=$(curl -s -o /dev/null -m 5 -w '%{http_code}' "$BASE_URL/" || true)
+            back=$(curl -s -o /dev/null -m 5 -w '%{http_code}' "$BACKEND_URL/" || true)
+            if [ "$front" = "200" ] && [ "$back" = "200" ]; then break; fi
+            sleep 2
+          done
+          echo "frontend $front, backend $back"
+          if [ "$front" != "200" ] || [ "$back" != "200" ]; then
+            tail -n 60 "$RUNNER_TEMP/conduit.log"
+            exit 1
+          fi
+          npm run sqlz -- db:seed:all
+
+      - name: Check that the agent reaches the model and the browser
+        working-directory: ai-qa-engineer
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: ./scripts/preflight.sh claude
+
+      - name: Run the QA pass
+        working-directory: ai-qa-engineer
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: ./scripts/run-agent.sh claude --source "$GITHUB_WORKSPACE/conduit"
+
+      - name: Remove the token from the output files
+        if: always()
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          mkdir -p "$OUT_DIR"
+          cp "$RUNNER_TEMP/conduit.log" "$OUT_DIR/conduit.log" 2>/dev/null || true
+          python3 - <<'PY'
+          import os
+          token = os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", "").encode()
+          changed = 0
+          if token:
+              for folder, _, names in os.walk(os.environ["OUT_DIR"]):
+                  for name in names:
+                      path = os.path.join(folder, name)
+                      if os.path.islink(path):
+                          continue
+                      with open(path, "rb") as handle:
+                          data = handle.read()
+                      if token in data:
+                          with open(path, "wb") as handle:
+                              handle.write(data.replace(token, b"[removed]"))
+                          changed += 1
+          print(f"files with the token removed: {changed}")
+          PY
+
+      - name: Write the job summary
+        if: always()
+        run: |
+          node - <<'JS' >> "$GITHUB_STEP_SUMMARY"
+          const fs = require("node:fs");
+          const path = require("node:path");
+          const dir = process.env.OUT_DIR;
+          const read = (name) => {
+            try {
+              return JSON.parse(fs.readFileSync(path.join(dir, name), "utf8"));
+            } catch {
+              return null;
+            }
+          };
+          const lines = ["## QA pass on Conduit", "", `- Model requested: \`${process.env.MODEL_CLAUDE}\``, `- Effort requested: \`${process.env.CLAUDE_CODE_EFFORT_LEVEL}\``];
+          const files = fs.existsSync(dir) ? fs.readdirSync(dir) : [];
+          const report = files.filter((name) => /^bug-report-.*\.html$/.test(name)).sort().pop();
+          lines.push(`- Report file: ${report ? `\`${report}\`, in the \`qa-output\` artifact` : "none"}`);
+          const findings = read("findings.json");
+          const list = Array.isArray(findings) ? findings : findings?.findings;
+          if (Array.isArray(list)) {
+            const count = (level) => list.filter((item) => item.severity === level).length;
+            lines.push(`- Bugs: ${list.length} (${count("high")} high, ${count("medium")} medium, ${count("low")} low)`);
+          } else {
+            lines.push("- Bugs: no `findings.json`");
+          }
+          const features = read("coverage-audit.json")?.features;
+          if (features) {
+            lines.push(`- Features with full automated evidence: ${features.tested} of ${features.total}`);
+            lines.push(`- User-facing features with full browser evidence: ${features.uiTested} of ${features.uiTotal}`);
+            lines.push(`- Features with complete walkthroughs: ${features.walkthroughComplete} of ${features.walkthroughTotal}`);
+            lines.push(`- Audit complete: ${features.complete ? "yes" : "no"}`);
+          } else {
+            lines.push("- Coverage audit: no feature rows in `coverage-audit.json`");
+          }
+          console.log(lines.join("\n"));
+          JS
+
+      - name: Save the output folder
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-output
+          path: qa-output
+          if-no-files-found: warn
+          retention-days: 30
