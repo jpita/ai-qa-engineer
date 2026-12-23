@@ -236,6 +236,7 @@ working model and a working browser. Run it after any change to `models.env`.
 
 - `scripts/run-agent.sh` runs the full pass with no person at the keyboard.
 - Status: these steps come from the launcher script. No CI job has run them yet.
+- A full job for Conduit is in [`.github/workflows/qa-conduit.yml`](../.github/workflows/qa-conduit.yml). Start it by hand from the Actions tab.
 
 ### In a CI job
 
@@ -251,7 +252,12 @@ working model and a working browser. Run it after any change to `models.env`.
    npm install -g @anthropic-ai/claude-code@latest
    ```
 
-3. Store the Claude API key as a CI secret and expose it to the job as `ANTHROPIC_API_KEY`.
+3. Store one Claude credential as a CI secret and expose it to the job.
+
+   | You have | Secret name | Where it comes from |
+   | --- | --- | --- |
+   | A Claude subscription | `CLAUDE_CODE_OAUTH_TOKEN` | Run `claude setup-token`. See the [Claude Code guide](https://code.claude.com/docs/en/authentication#generate-a-long-lived-token). |
+   | A Claude API key | `ANTHROPIC_API_KEY` | The Claude Console. |
 
 4. Check out your app, start it, and wait until it answers `200` at `BASE_URL`.
 
