@@ -88,7 +88,7 @@ jobs:
           nohup npm run dev > "$RUNNER_TEMP/conduit.log" 2>&1 &
           front=000
           back=000
-          for attempt in $(seq 1 60); do
+          for _ in $(seq 1 60); do
             front=$(curl -s -o /dev/null -m 5 -w '%{http_code}' "$BASE_URL/" || true)
             back=$(curl -s -o /dev/null -m 5 -w '%{http_code}' "$BACKEND_URL/" || true)
             if [ "$front" = "200" ] && [ "$back" = "200" ]; then break; fi
