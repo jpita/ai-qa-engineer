@@ -45,7 +45,7 @@ function transcripts(dir, depth = 0) {
   });
 }
 
-function show(line) {
+function show(line, file) {
   let entry;
   try {
     entry = JSON.parse(line);
@@ -55,7 +55,7 @@ function show(line) {
   if (entry.message?.role !== "assistant" || !Array.isArray(entry.message.content)) return;
   const who = entry.isSidechain ? "subagent" : "agent";
   for (const [index, block] of entry.message.content.entries()) {
-    const key = block.id ?? `${entry.message.id ?? entry.uuid}:${index}:${block.type}:${block.text ?? ""}`;
+    const key = block.id ?? `${entry.sessionId ?? file}:${block.type}:${block.text ?? index}`;
     if (seen.has(key)) continue;
     seen.add(key);
     if (block.type === "text" && block.text.trim()) {
@@ -87,7 +87,7 @@ function readNew(file) {
   }
   const lines = (state.rest + buffer.toString("utf8")).split("\n");
   files.set(file, { offset: size, rest: lines.pop() ?? "" });
-  lines.forEach(show);
+  lines.forEach((line) => show(line, file));
 }
 
 function poll() {
