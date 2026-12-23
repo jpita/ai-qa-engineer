@@ -2,7 +2,10 @@ import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { formatProblems, lintSpecs, specRoots } from "./lint-specs.js";
 import { TestEvidenceSchema, type RunResult } from "./types.js";
+
+const SLOW_PASS_MS = 10_000;
 
 export async function run(
   outDir: string,
@@ -11,6 +14,14 @@ export async function run(
   options: { config?: string } = {},
 ): Promise<RunResult[]> {
   await mkdir(outDir, { recursive: true });
+  const problems = await lintSpecs(specRoots(specDir, options.config));
+  if (problems.length > 0) process.stderr.write(`${formatProblems(problems)}\n`);
+  if (problems.some((problem) => problem.blocking)) {
+    throw new Error(
+      "The spec check blocked the run. Fix the BLOCKED lines above, then run the suite again. " +
+        "The rules are in \"Test automation good practices\" in SKILL.md.",
+    );
+  }
   const runDir = await mkdtemp(path.join(path.resolve(outDir), "automation-"));
   const evidenceDir = path.join(runDir, "evidence");
   await mkdir(evidenceDir);
@@ -163,6 +174,9 @@ if (fileURLToPath(import.meta.url) === process.argv[1]) {
   const results = await run(path.dirname(values.out), values.specs, values.url, values);
   await writeFile(values.out, JSON.stringify(results, null, 2), "utf8");
   const passed = results.filter((r) => r.status === "passed").length;
+  for (const slow of results.filter((r) => r.status === "passed" && r.durationMs > SLOW_PASS_MS)) {
+    process.stderr.write(`slow: ${slow.caseId} passed in ${(slow.durationMs / 1000).toFixed(1)} s. Find the slow step in its trace.\n`);
+  }
   process.stderr.write(`${passed}/${results.length} passed -> ${values.out}\n`);
   if (results.some((r) => r.status === "failed" || r.status === "timedOut")) process.exitCode = 1;
 }
