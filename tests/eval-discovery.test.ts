@@ -1,3 +1,4 @@
+import { chromium } from "playwright";
 import { describe, expect, it } from "vitest";
 import { SEEDED, discoverySource } from "../scripts/evals/discovery-fixture.js";
 import { gradeDiscoveryClaims } from "../scripts/evals/discovery-grade.js";
@@ -115,6 +116,35 @@ describe("expenses fixture", () => {
         await list("search=hotel");
         expect(events.flatMap(event => event.probes ?? [])).toEqual(["R3", "R4"]);
       });
+    }
+  });
+});
+
+describe("expenses page", () => {
+  it("goes back one page with one click after the last page becomes empty", async () => {
+    const fixture = await startFixture(discoverySource("fixed"));
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage();
+      await page.goto(fixture.url);
+      const label = () => page.locator("#page").innerText();
+      const rows = () => page.locator("#list li").count();
+      const press = (name: string) => page.getByRole("button", { name, exact: true }).first().click();
+      await expect.poll(label).toBe("Page 1 of 3");
+      await press("Next");
+      await expect.poll(label).toBe("Page 2 of 3");
+      await press("Next");
+      await expect.poll(label).toBe("Page 3 of 3");
+      await expect.poll(rows).toBe(2);
+      await press("Delete");
+      await expect.poll(rows).toBe(1);
+      await press("Delete");
+      await expect.poll(label).toBe("Page 2 of 2");
+      await press("Previous");
+      await expect.poll(label).toBe("Page 1 of 2");
+    } finally {
+      await browser.close();
+      await fixture.close();
     }
   });
 });

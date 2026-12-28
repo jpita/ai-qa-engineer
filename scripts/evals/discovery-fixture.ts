@@ -37,6 +37,7 @@ const status=text=>{$('[role=status]').textContent=text};
 const send=(method,path,body)=>fetch(path,{method,headers:{'Content-Type':'application/json'},body:body&&JSON.stringify(body)});
 async function load(){
  const data=await (await fetch('/api/expenses?page='+page+'&search='+encodeURIComponent(search))).json();
+ page=data.page;
  $('#list').replaceChildren(...data.items.map(item=>{
   const row=document.createElement('li');row.dataset.id=item.id;
   const title=document.createElement('strong');title.textContent=item.title;
