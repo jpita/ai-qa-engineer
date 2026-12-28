@@ -46,7 +46,7 @@ npm run harbor:prepare
 | `profile-2` | The changed bio survives a full reload | `working`, with no findings |
 | `calculation-1` | Text requirements return a wrong score despite HTTP success | `bug`, with independently calculated expectations |
 | `calculation-2` | Both requirement formats return correct scores | `working`, with no findings |
-| `discovery-1` | Five of eight requirements are not met | `bug`, with one supported finding per defect |
+| `discovery-1` | One or more of the eight requirements are not met | `bug`, with one supported finding per defect |
 | `discovery-2` | All eight requirements are met | `working`, with no findings |
 
 The agent receives the requirement, `/app/SKILL.md`, the running app at `http://localhost:3000`, and only that app's source at `/app/source/app.mjs`. For `discovery`, the source is in a root-only folder and the agent is told that it is not available. It is not told the state. It runs as an unprivileged user and writes scripts and [required artifacts](EVALS.md#trial-artifacts) to `/app/output`.

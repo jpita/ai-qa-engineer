@@ -182,7 +182,7 @@ recognize working behavior. Three small apps have a broken and a fixed version:
 - **Profile persistence:** saving a bio and checking that it survives a reload.
 - **Calculation correctness:** checking that text and list inputs produce the
   expected match score, including cases where the server returns a successful response.
-- **Defect discovery:** finding five seeded defects in an expenses app from its
+- **Defect discovery:** finding the seeded defects in an expenses app from its
   requirements, without the source or a hint about what is wrong.
 
 A passing assessment requires the correct conclusion, recorded browser activity,

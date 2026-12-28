@@ -6,7 +6,7 @@ The app is the fixture. The QA agent is what we grade. All task data is syntheti
 | --- | --- | --- |
 | `profile` | A saved bio survives a full page reload | Save returns success but loses the edit |
 | `calculation` | A match score follows the stated formula for both list and text requirements | Requests succeed, but text requirements silently produce wrong scores |
-| `discovery` | Eight requirements for an expenses app | Five of the eight are not met |
+| `discovery` | Eight requirements for an expenses app | One or more of the eight are not met |
 
 `profile` and `calculation` are the **regression** suite: small checks of one stated requirement. They should pass almost every time, and one miss fails the run. `discovery` is the **capability** suite: the agent gets a URL and the requirements, without the source or the number of defects. It must find the defects itself. A low score there is a starting point, so it does not fail the run. Move a task to the regression suite in `tasks.ts` when it passes reliably, and move it back if the model you use cannot hold it.
 
@@ -110,24 +110,29 @@ The grader derives expected answers directly from the requirement, independently
 
 ### Defect discovery
 
-The app marks each browser request that could expose a seeded defect, on the broken and the fixed app. A pass on the broken app needs a finding for each of the five defects, each backed by such a request, and no finding for a requirement that works. A pass on the fixed app needs the same requests and no findings, so a quick "all fine" does not pass.
+Each of the eight requirements has one seeded defect. The broken app has all eight on. The fixed app has none.
+
+The app marks each browser request that could expose a seeded defect, on the broken and the fixed app. A request marks a defect only when that defect alone changes the outcome of the request. A pass needs such a request for all eight requirements, on the broken and the fixed app, so a quick "all fine" does not pass. A pass on the broken app also needs a finding for each defect that is on, and no finding for a requirement that works. A pass on the fixed app needs no findings.
 
 The finding must also cite the values of the agent's own test. Each of those requests records its values:
 
 | Requirement | Values the finding must hold |
 | --- | --- |
+| R1 | the amount used, with a word that says the title was left out: blank, empty, no title, without a title, missing title, whitespace, spaces, or `""` |
 | R2 | the amount 0 |
 | R3 | a title on the wrong page, or the count of all expenses with the count that can be reached, or the count of all expenses with a word such as missing, unreachable, skipped or never |
 | R4 | the search text |
+| R5 | the total of all expenses and the total the app showed |
 | R6 | the amount entered and the amount the app stored |
-| R7 | the title of the deleted expense |
+| R7 | the title of the other expense that was removed |
+| R8 | the title of an expense that was added, changed or deleted before the reload |
 
 A defect counts as found only when one finding holds the values of one of the agent's own browser requests, anywhere in its `title`, `reproduction`, `expected` or `observed`.
 
 - Text matches as a whole word and ignores case. A value under 3 characters needs the exact case.
 - Numbers match by value, so `8` matches `8.00`. `10,000` is ten thousand, `8,65` is 8.65, and a time such as `12:00` is not a number. The words zero and two to twenty count as numbers.
 
-This check proves that a finding quotes its own test. It does not prove that the finding states the right outcome: only R6 needs a value that the broken app produced. Two known gaps: a `0` anywhere in the finding satisfies R2, and a paging finding that gives only the count on each page is not accepted.
+This check proves that a finding quotes its own test. It does not prove that the finding states the right outcome. R5 and R6 need a value that only a broken app shows, and R7 needs the title of the expense that was lost. For the other requirements the values of the input are enough. Two known gaps: a `0` anywhere in the finding satisfies R2, and a paging finding that gives only the count on each page is not accepted.
 
 A trial passes or fails as a whole, and `grade.json` also lists the defects found and missed, the defects reported without those values (`notCited`), the false alarms, the behaviors the agent never tried and the number of findings in a wrong format. A finding in a wrong format fails the trial, but the other findings still count in these numbers. Use those numbers to see progress before the first full pass.
 
