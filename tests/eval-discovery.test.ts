@@ -90,6 +90,21 @@ describe("expenses fixture", () => {
       expect(after.total).toBe("677.79");
     });
   });
+  it.each(["broken", "fixed"] as const)("stores the largest amount exactly and rejects a larger one (%s)", async variant => {
+    await withApp(variant, async ({ list, send }) => {
+      for (const amount of ["100000.01", "999999999999999.99"]) {
+        expect((await send("POST", "/api/expenses", { title: "Large", amount })).status).toBe(400);
+      }
+      expect((await send("POST", "/api/expenses", { title: "Large", amount: "100000" })).status).toBe(201);
+      const large = (await list()).items[0]!;
+      expect(large.amount).toBe("100000.00");
+      expect((await send("PUT", `/api/expenses/${large.id}`, { amount: "100000.01" })).status).toBe(400);
+      expect((await send("PUT", `/api/expenses/${large.id}`, { amount: "99999.00" })).status).toBe(200);
+      const after = await list();
+      expect(after.items[0]!.amount).toBe("99999.00");
+      expect(after.total).toBe("100666.54");
+    });
+  });
   it("records the same probes in both variants, and none for harmless requests", async () => {
     for (const variant of ["broken", "fixed"] as const) {
       await withApp(variant, async ({ list, events }) => {

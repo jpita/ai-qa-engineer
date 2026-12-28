@@ -5,7 +5,7 @@ import type { Variant } from "./fixture.js";
 export const SEEDED = ["R2", "R3", "R4", "R6", "R7"] as const;
 
 export const REQUIREMENTS = `R1. An expense needs a title. Without one the app shows an error and adds nothing.
-R2. An amount must be greater than 0, with at most two decimals. Anything else shows an error and adds nothing.
+R2. An amount must be greater than 0 and at most 100000, with at most two decimals. Anything else shows an error and adds nothing.
 R3. The list shows the newest expense first, five per page. Next and Previous together reach every expense.
 R4. Search finds every expense whose title contains the text, ignoring upper and lower case.
 R5. The total is the sum of every expense in the app, whatever the search or page.
@@ -59,7 +59,9 @@ load();
 const broken=${variant === "broken"};
 const html=${JSON.stringify(html)};
 const seed=[['Taxi','18.40'],['Hotel Lisbon','212.00'],['Team lunch','64.75'],['Printer paper','12.30'],['Train to Porto','31.50'],['Taxi','22.10'],['Conference ticket','149.00'],['Coffee beans','16.80'],['USB cable','9.99'],['Parking','7.50'],['Client dinner','88.20'],['Monitor stand','35.00']];
-const cents=text=>/^\\d+(\\.\\d{1,2})?$/.test(String(text).trim())?Math.round(Number(text)*100):NaN;
+const invalid='Enter an amount greater than 0 and at most 100000, with at most two decimals';
+// Above the limit a number no longer holds every cent, so the fixed app would store a wrong amount.
+const cents=text=>{const value=/^\\d+(\\.\\d{1,2})?$/.test(String(text).trim())?Math.round(Number(text)*100):NaN;return value<=10000000?value:NaN};
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 export function start(record=()=>{}) {
  let id=0;
@@ -95,14 +97,14 @@ export function start(record=()=>{}) {
    if(!title){log();return json(400,{error:'Enter a title'})}
    const accepted=pick('R2',amount>0,amount>=0);
    log();
-   if(!accepted)return json(400,{error:'Enter an amount greater than 0 with at most two decimals'});
+   if(!accepted)return json(400,{error:invalid});
    expenses.push({id:++id,title,cents:amount});
    return json(201,{ok:true});
   }
   const target=expenses.find(e=>path==='/api/expenses/'+e.id);
   if(target&&req.method==='PUT'){
    const amount=cents((await read()).amount??'');
-   if(!(amount>0)){log();return json(400,{error:'Enter an amount greater than 0 with at most two decimals'})}
+   if(!(amount>0)){log();return json(400,{error:invalid})}
    target.cents=pick('R6',amount,Math.max(100,Math.floor(amount/100)*100));
    log();
    return json(200,show(target));
