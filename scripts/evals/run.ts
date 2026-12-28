@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { startFixture, type Variant } from "./fixture.js";
 import type { grade } from "./grade.js";
+import { parseSeed } from "./discovery-schedule.js";
 import { runFailed, summarizeReliability, type Suite } from "./metrics.js";
 import { selectTasks } from "./tasks.js";
 import { summarizeTiming } from "./timing.js";
@@ -17,7 +18,7 @@ const { values } = parseArgs({ options: {
   demo: { type: "boolean", default: false },
   task: { type: "string", default: "all" },
   agent: { type: "string" }, model: { type: "string" }, command: { type: "string" },
-  trials: { type: "string" }, timeout: { type: "string" },
+  trials: { type: "string" }, timeout: { type: "string" }, seed: { type: "string" },
 } });
 // Agents vary between runs, so one attempt says little. The scripted demo does not vary.
 const count = Number(values.trials ?? (values.demo ? 1 : 3));
@@ -25,6 +26,7 @@ const timeoutOverride = values.timeout === undefined ? null : Number(values.time
 if (!Number.isInteger(count) || count < 1 || count > 20 || (timeoutOverride !== null && !(Number.isFinite(timeoutOverride) && timeoutOverride >= 1))) throw new Error("Use 1–20 trials and a positive timeout in seconds");
 if (!values.demo && (!values.agent || !values.model || !values.command)) throw new Error("Supply --agent NAME --model ID --command 'COMMAND', or use --demo");
 if (values.demo && values.command) throw new Error("Choose --demo or --command, not both");
+const seed = parseSeed(values.seed);
 const selectedTasks = selectTasks(values.task);
 const agent = values.demo ? "scripted-reference-NOT-AI" : values.agent!;
 const model = values.demo ? "none" : values.model!;
@@ -86,7 +88,9 @@ for (let trial = 1; trial <= count; trial++) {
   const variants: Variant[] = trial % 2 ? ["broken", "fixed"] : ["fixed", "broken"];
   for (const variant of variants) {
     const work = await mkdtemp(join(tmpdir(), "qa-eval-"));
-    const source = task.source(variant);
+    // Each broken trial of a task with a schedule gets its own set of defects.
+    const defects = variant === "broken" && "schedule" in task ? task.schedule(seed, trial) : undefined;
+    const source = task.source(variant, defects);
     const fixture = await startFixture(source);
     const started = performance.now();
     const directory = `${task.id}/${trial}-${variant}`;
@@ -112,7 +116,7 @@ ${skill}`;
         else execution = await runCommand(values.command!, work, fixture.url, timeout, task.sourceVisible);
       } catch (error) { execution = { exitCode: null, timedOut: false, error: String(error) }; }
       const agentElapsedSeconds = Number(((performance.now() - agentStarted) / 1000).toFixed(2));
-      const grading = await task.grade(variant, fixture.events, work);
+      const grading = await task.grade(variant, fixture.events, work, defects);
       const row: Row = { task: task.id, suite: task.suite, timeoutSeconds: timeout, directory, screenshot: task.screenshot, trial, variant, ...grading, passed: grading.passed && execution.exitCode === 0 && !execution.timedOut,
         execution, agentElapsedSeconds, elapsedSeconds: Number(((performance.now() - started) / 1000).toFixed(2)), fixtureSha256: hash(source) };
       rows.push(row);
@@ -134,7 +138,7 @@ const summary = {
   eval: "functional-qa-v2", tasks: selectedTasks.map(t => ({ id: t.id, version: t.version, suite: t.suite, timeoutSeconds: timeoutOverride ?? t.timeoutSeconds })), demo: values.demo, agent, model,
   // This label is operator-supplied. Verify provider-reported identity in agent.log.
   modelIdentity: "operator supplied; inspect agent.log for provider identity",
-  command: values.command ?? "scripted Playwright reference", trialsPerState: count,
+  command: values.command ?? "scripted Playwright reference", trialsPerState: count, seed,
   evaluatorSha256: hash(evaluatorSources.join("\n")),
   playwrightVersion: JSON.parse(await readFile(join(repo, "node_modules/playwright/package.json"), "utf8")).version as string,
   skillSha256: hash(skill), repoCommit: execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).trim(),
@@ -159,7 +163,7 @@ const detail = (row: Row) => {
   if (!row.metrics) return "";
   const list = (name: string) => (row.metrics![name] as string[]).join(", ");
   const defects = row.metrics.defects as number;
-  const parts = [defects ? `found ${(row.metrics.found as string[]).length}/${defects}` : ""];
+  const parts = [defects ? `defects on: ${list("seeded")}` : "", defects ? `found ${(row.metrics.found as string[]).length}/${defects}` : ""];
   for (const [label, name] of [["missed", "missed"], ["values not cited", "notCited"], ["false alarms", "falseAlarms"], ["not tried", "notTried"]] as const) if (list(name)) parts.push(`${label}: ${list(name)}`);
   if (row.metrics.malformed) parts.push(`malformed findings: ${row.metrics.malformed as number}`);
   const text = parts.filter(Boolean).join("; ");
@@ -183,7 +187,7 @@ ${reliability.suites.map(s => `<tr><th>${s.suite} average</th><td></td><td></td>
 <p>Agent time includes CLI startup, model/tool work, browser execution, and process cleanup/log capture; it excludes fixture setup and grading. Total run time also includes setup, grading, artifact copying and fixture cleanup, but excludes final report generation. Failed trials and timeouts count toward totals; compare successful-trial speed alongside pass rate.</p>
 <p>${values.demo ? "Scripted reference demonstration. This is NOT an AI performance score." : "Focused tasks, not an overall agent ranking. Model label supplied by the operator."}</p>
 ${selectedTasks.map(t => `<p><strong>${escape(t.title)}:</strong> ${escape(t.description)} ${summary.byTask[t.id]!.passed}/${summary.byTask[t.id]!.total} passed.</p>`).join("")}
-<p>Each trial starts with fresh state.</p>
+<p>Each trial starts with fresh state.${selectedTasks.some(t => "schedule" in t) ? ` Seed ${seed} sets which defects are on in each broken discovery trial.` : ""}</p>
 <table><tr><th>Task</th><th>Trial</th><th>App state</th><th>Result</th><th>Agent time</th><th>Trial time*</th><th>Evidence</th></tr>
 ${rows.map(r => `<tr><td>${r.task}</td><td>${r.trial}</td><td>${r.variant}</td><td>${r.passed ? "PASS" : r.execution.timedOut ? "TIMEOUT" : "FAIL"}${escape(detail(r))}</td><td>${seconds(r.agentElapsedSeconds)}</td><td>${seconds(r.elapsedSeconds)}</td><td><a href="${r.directory}/grade.json">Checks</a> · <a href="${r.directory}/result.json">Verdict</a> · <a href="${r.directory}/server-events.json">Requests</a> · ${values.demo ? "" : `<a href="${r.directory}/agent.log">Transcript</a> · `}<a href="${r.directory}/${r.screenshot}">Screenshot</a></td></tr>`).join("")}</table>
 <p>*Trial time runs from a ready fixture through grading; excludes artifact copying and fixture cleanup.</p>
