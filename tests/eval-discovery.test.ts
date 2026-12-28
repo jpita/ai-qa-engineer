@@ -153,6 +153,12 @@ describe("defect discovery evaluator", () => {
       "12 expenses exist, but one is never shown", "Page 2 does not start with Conference ticket"]) expect(graded(text).found, text).toEqual(["R3"]);
     for (const text of ["Paging is wrong", "Pages show 5, 5, 1; expected 5, 5, 2", "12 expenses are listed"]) expect(graded(text).notCited, text).toEqual(["R3"]);
   });
+  it("accepts more ways to say that the title was left out", () => {
+    const graded = (reproduction: string) => gradeDiscoveryClaims("broken", [probe("R1")], result("bug"), { findings: [{ ...finding("R1"), reproduction }] }).metrics;
+    for (const text of ["Add an untitled expense with amount 5", "Add an expense without any title, amount 5", 'Title "   ", amount 5', "Title left unfilled, amount 5",
+      "An unnamed expense of 5 is added", "Add 5 with no name"]) expect(graded(text).found, text).toEqual(["R1"]);
+    for (const text of ["Add an expense with amount 5", "Title Taxi, amount 5", "Add an expense with a blank title"]) expect(graded(text).notCited, text).toEqual(["R1"]);
+  });
   it("uses only the values from the agent's own browser requests", () => {
     const withoutValues = SEEDED.map(id => ({ ...probe(id), evidence: [] }));
     const direct = SEEDED.map(id => probe(id, false));
@@ -234,6 +240,24 @@ describe("expenses fixture", () => {
       await send("PUT", `/api/expenses/${ID.Parking}`, { amount: "8.65" });
       expect((await list("search=Parking")).items[0]!.amount).toBe("8.65");
     }, ["R3", "R4"]);
+  });
+  it.each([["deleted with another expense", "R7"], ["dropped by a reload", "R8"]] as const)("records a blank title as a blank word with its amount (%s)", async (_, defect) => {
+    const active = ["R1", defect];
+    await withApp("broken", async ({ list, send, events }) => {
+      expect((await send("POST", "/api/expenses", { title: "", amount: "5" })).status).toBe(201);
+      expect((await send("POST", "/api/expenses", { title: "Test", amount: "2" })).status).toBe(201);
+      const test = (await list()).items[0]!;
+      expect(test.title).toBe("Test");
+      if (defect === "R7") await send("DELETE", `/api/expenses/${test.id}`);
+      else await send("GET", "/");
+      expect((await list()).items[0]!.title).toBe("Monitor stand");
+      const blank = [{ oneOf: BLANK_WORDS }, { number: 5 }];
+      expect(events.flatMap(event => event.evidence ?? []).filter(item => item.requirement === defect))
+        .toEqual([{ requirement: defect, anyOf: defect === "R7" ? [blank] : [blank, [{ text: "Test" }]] }]);
+      const graded = (reproduction: string) => gradeDiscoveryClaims("broken", events, result("bug"), { findings: [{ ...finding(defect), reproduction }] }, active).metrics;
+      expect(graded("The expense with the empty title and amount 5 is gone").found).toEqual([defect]);
+      expect(graded("An expense is gone").notCited).toEqual([defect]);
+    }, active);
   });
   it("marks nothing when the outcome needs two defects", async () => {
     for (const [active, status] of [[["R1"], 400], [["R2"], 400], [["R1", "R2"], 201]] as const) {

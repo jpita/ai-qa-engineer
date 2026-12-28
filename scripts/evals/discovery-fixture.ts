@@ -5,7 +5,8 @@ import type { Variant } from "./fixture.js";
 export const SEEDED = ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8"] as const;
 
 // With the amount used, one of these says that the title was left out.
-export const BLANK_WORDS = ["blank", "empty", "no title", "without a title", "without title", "missing title", "title missing", "whitespace", "spaces", '""', "''"];
+export const BLANK_WORDS = ["blank", "empty", "untitled", "unnamed", "unfilled", "not filled", "no title", "no name", "without a title", "without any title", "without title",
+  "missing title", "title missing", "whitespace", "spaces", '""', "''", '" "', "' '"];
 // With the count of all expenses, one of these says that an expense cannot be reached.
 export const MISSING_WORDS = ["missing", "unreachable", "skipped", "skips", "never", "not shown", "not reachable", "not displayed", "not listed", "omitted", "hidden", "lost"];
 
@@ -81,6 +82,9 @@ const number=value=>({number:value});
 const text=value=>({text:value});
 const gone=${JSON.stringify({ oneOf: MISSING_WORDS })};
 const untitled=${JSON.stringify({ oneOf: BLANK_WORDS })};
+// A blank title cannot be quoted, so a finding names it with a blank word and its amount.
+const cite=e=>e.title?[text(e.title)]:[untitled,number(e.cents/100)];
+const unique=list=>[...new Map(list.map(values=>[JSON.stringify(values),values])).values()];
 const copy=e=>({...e});
 const sum=list=>list.reduce((total,e)=>total+e.cents,0);
 export function start(record=()=>{}) {
@@ -102,7 +106,7 @@ export function start(record=()=>{}) {
   const show=e=>({id:e.id,title:e.title,amount:(e.cents/100).toFixed(2)});
   if(req.method==='GET'&&path==='/'){
    const changed=[...expenses.filter(e=>!loaded.some(old=>same(old,e))),...loaded.filter(old=>!expenses.some(e=>e.id===old.id))];
-   expenses=pick('R8',expenses,loaded,()=>[...new Set(changed.map(e=>e.title))].map(title=>[text(title)]));
+   expenses=pick('R8',expenses,loaded,()=>unique(changed.map(cite)));
    loaded=expenses.map(copy);
    log();
    return send(200,html,'text/html');
@@ -117,7 +121,7 @@ export function start(record=()=>{}) {
    const first=(page-1)*5;
    const right=found.slice(first,first+5),wrong=found.slice(page>1?first+1:first,first+(page>1?6:5));
    const moved=[...right.filter(e=>!wrong.includes(e)),...wrong.filter(e=>!right.includes(e))];
-   const items=pick('R3',right,wrong,()=>[...moved.map(e=>[text(e.title)]),[number(found.length),number(found.length-1)],[number(found.length),gone]]);
+   const items=pick('R3',right,wrong,()=>[...moved.map(cite),[number(found.length),number(found.length-1)],[number(found.length),gone]]);
    const total=pick('R5',sum(expenses),sum(matches),()=>[[number(sum(expenses)/100),number(sum(matches)/100)]]);
    log();
    return json(200,{items:items.map(show),page,pages,total:(total/100).toFixed(2)});
@@ -147,7 +151,7 @@ export function start(record=()=>{}) {
   }
   if(target&&req.method==='DELETE'){
    const older=expenses[expenses.indexOf(target)-1];
-   expenses=pick('R7',expenses.filter(e=>e!==target),expenses.filter(e=>e!==target&&e!==older),()=>[[text(older.title)]]);
+   expenses=pick('R7',expenses.filter(e=>e!==target),expenses.filter(e=>e!==target&&e!==older),()=>[cite(older)]);
    log();
    return json(200,{ok:true});
   }
