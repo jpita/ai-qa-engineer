@@ -119,15 +119,24 @@ export function start(record=()=>{}) {
    const newest=[...expenses].reverse();
    const matches=newest.filter(e=>e.title.toLowerCase().includes(search.toLowerCase()));
    const found=pick('R4',matches,newest.filter(e=>e.title.includes(search)),()=>[[text(search)]]);
-   const pages=Math.max(1,Math.ceil(found.length/5));
-   const page=Math.min(pages,Math.max(1,Number.parseInt(url.searchParams.get('page')??'1')||1));
-   const first=(page-1)*5;
-   const right=found.slice(first,first+5),wrong=found.slice(page>1?first+1:first,first+(page>1?6:5));
-   const moved=[...right.filter(e=>!wrong.includes(e)),...wrong.filter(e=>!right.includes(e))];
-   const items=pick('R3',right,wrong,()=>[...moved.map(cite),[number(found.length),number(found.length-1)],[number(found.length),gone]]);
+   const paged=list=>{
+    const pages=Math.max(1,Math.ceil(list.length/5));
+    const page=Math.min(pages,Math.max(1,Number.parseInt(url.searchParams.get('page')??'1')||1));
+    const first=(page-1)*5,skip=page>1?1:0;
+    return {pages,page,right:list.slice(first,first+5),wrong:list.slice(first+skip,first+skip+5)};
+   };
+   // The mark comes from the full search result, so it is the same whether the search defect is on or off.
+   // The values come from the rows this app paged, because a finding cites what the agent saw.
+   const all=paged(matches),shown=paged(found);
+   if(!same(all.right,all.wrong)){
+    probes.push('R3');
+    const moved=[...shown.right.filter(e=>!shown.wrong.includes(e)),...shown.wrong.filter(e=>!shown.right.includes(e))];
+    if(moved.length)evidence.push({requirement:'R3',anyOf:[...moved.map(cite),[number(found.length),number(found.length-1)],[number(found.length),gone]]});
+   }
+   const items=on.has('R3')?shown.wrong:shown.right;
    const total=pick('R5',sum(expenses),sum(matches),()=>[[number(sum(expenses)/100),number(sum(matches)/100)]]);
    log();
-   return json(200,{items:items.map(show),page,pages,total:(total/100).toFixed(2)});
+   return json(200,{items:items.map(show),page:shown.page,pages:shown.pages,total:(total/100).toFixed(2)});
   }
   if(req.method==='POST'&&path==='/api/expenses'){
    const body=await read();

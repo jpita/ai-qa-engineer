@@ -274,6 +274,21 @@ describe("expenses fixture", () => {
       }, ["R8"]);
     }
   });
+  it("marks paging the same whether the search defect is on or off", async () => {
+    const paging = (events: Event[]) => events.flatMap(event => event.evidence ?? []).filter(item => item.requirement === "R3");
+    const apps: [Variant, string[] | undefined][] = [["fixed", undefined], ["broken", ["R4"]], ["broken", ["R3", "R4"]]];
+    for (const [variant, active] of apps) {
+      await withApp(variant, async ({ list, events }) => {
+        const upper = await list("search=T&page=2");
+        expect(events.flatMap(event => event.probes ?? []), String(active)).toEqual(["R4", "R3", "R5"]);
+        expect(upper.pages, String(active)).toBe(variant === "fixed" ? 2 : 1);
+        expect(paging(events), String(active)).toHaveLength(variant === "fixed" ? 1 : 0);
+        const lower = await list("search=t&page=2");
+        expect(lower.items.map(e => e.title), String(active)).toEqual(variant === "fixed" ? ["Printer paper", "Team lunch", "Hotel Lisbon", "Taxi"] : active?.includes("R3") ? [] : ["Hotel Lisbon"]);
+        if (variant === "broken") expect(paging(events), String(active)).toEqual([{ requirement: "R3", anyOf: [[{ text: "Hotel Lisbon" }], [{ number: 6 }, { number: 5 }], [{ number: 6 }, { oneOf: MISSING_WORDS }]] }]);
+      }, active);
+    }
+  });
   it("marks nothing when the outcome needs two defects", async () => {
     for (const [active, status] of [[["R1"], 400], [["R2"], 400], [["R1", "R2"], 201]] as const) {
       await withApp("broken", async ({ send, events }) => {
