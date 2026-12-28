@@ -165,7 +165,7 @@ Two more known bugs are debatable, so missing them does not lower the score. Mat
 | Workflow | Starts | Uses a model |
 | --- | --- | --- |
 | [`ci.yml`](../.github/workflows/ci.yml) | Every pull request and push to `main` | No: types, unit tests and the scripted demo |
-| [`qa-evals.yml`](../.github/workflows/qa-evals.yml) | A push to `main` that changes `SKILL.md` or `scripts/evals/`, or by hand | Yes: the regression suite, 12 trials |
+| [`qa-evals.yml`](../.github/workflows/qa-evals.yml) | By hand. Run the `regression` task after you change `SKILL.md` | Yes: 12 trials for `regression`, 18 for `all` |
 | [`qa-conduit.yml`](../.github/workflows/qa-conduit.yml) | By hand | Yes: one full QA pass |
 
 ## Files

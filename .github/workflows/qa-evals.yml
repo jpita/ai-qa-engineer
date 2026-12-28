@@ -1,12 +1,6 @@
 name: Agent evals
 
 on:
-  # A change to the skill or the evals runs the regression tasks. This uses model quota.
-  push:
-    branches: [main]
-    paths:
-      - SKILL.md
-      - scripts/evals/**
   workflow_dispatch:
     inputs:
       model:
@@ -48,15 +42,13 @@ concurrency:
 
 jobs:
   evals:
-    # Forks have no credential, so a push there does not start a run.
-    if: github.event_name == 'workflow_dispatch' || github.repository == 'jpita/ai-qa-engineer'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
-      EVAL_MODEL: ${{ inputs.model || 'claude-haiku-5-5' }}
-      EVAL_TASK: ${{ inputs.task || 'regression' }}
-      EVAL_TRIALS: ${{ inputs.trials || '3' }}
-      CLAUDE_CODE_EFFORT_LEVEL: ${{ inputs.effort || 'low' }}
+      EVAL_MODEL: ${{ inputs.model }}
+      EVAL_TASK: ${{ inputs.task }}
+      EVAL_TRIALS: ${{ inputs.trials }}
+      CLAUDE_CODE_EFFORT_LEVEL: ${{ inputs.effort }}
     steps:
       - name: Check out this repo
         uses: actions/checkout@v4
