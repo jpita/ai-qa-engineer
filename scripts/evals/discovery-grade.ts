@@ -20,7 +20,7 @@ const NUMBER_WORDS = new Map(["zero", "", "two", "three", "four", "five", "six",
 // Every number a reader would see in the text. "10,000" is ten thousand and "8,65" is 8.65.
 // A time such as "12:00", a version such as "1.2.3" and the 8 in "R8" are not numbers.
 function numbersIn(text: string): number[] {
-  const digits = [...text.matchAll(/(?<![\p{L}\p{N}.,:])\d+(?:[.,:]\d+)*/gu)].flatMap(([token]) => {
+  const digits = [...text.matchAll(/(?<![\p{L}\p{N}.,]|\d:)\d+(?:[.,:]\d+)*/gu)].flatMap(([token]) => {
     if (/^\d+(\.\d+)?$/.test(token)) return [Number(token)];
     if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(token)) return [Number(token.replaceAll(",", ""))];
     if (/^\d+,\d{1,2}$/.test(token)) return [Number(token.replace(",", "."))];

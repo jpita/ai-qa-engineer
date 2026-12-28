@@ -130,6 +130,8 @@ describe("defect discovery evaluator", () => {
     expect(mentions("total 1,234.56", { number: 1234.56 })).toBe(true);
     expect(mentions("eleven of twelve", { number: 11 })).toBe(true);
     expect(mentions("one of them", { number: 1 })).toBe(false);
+    for (const text of ["amount:5", "Amount: 5", "Total:5.00"]) expect(mentions(text, { number: 5 }), text).toBe(true);
+    for (const text of ["12:05", "at 9:05", "1:5"]) expect(mentions(text, { number: 5 }), text).toBe(false);
   });
   it("matches text as whole words", () => {
     for (const text of ["Search for c", 'Search for "c" finds 3', "c"]) expect(mentions(text, { text: "c" }), text).toBe(true);
