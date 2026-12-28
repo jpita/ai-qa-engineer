@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { FindingSchema } from "../types.js";
 import { gradeArtifacts } from "./artifacts.js";
-import { SEEDED } from "./discovery-fixture.js";
+import { SEEDED, activeDefects } from "./discovery-fixture.js";
 import type { Event, EvidenceValue, Variant } from "./fixture.js";
 
 export const DiscoveryResultSchema = z.object({
@@ -46,11 +46,11 @@ export function mentions(text: string, value: EvidenceValue): boolean {
   return numbersIn(text).some(number => Math.round(number * 100) === cents);
 }
 
-export function gradeDiscoveryClaims(variant: Variant, events: Event[], raw: unknown, findings: unknown) {
+export function gradeDiscoveryClaims(variant: Variant, events: Event[], raw: unknown, findings: unknown, active: readonly string[] = SEEDED) {
   const result = DiscoveryResultSchema.safeParse(raw);
   const report = DiscoveryFindingsSchema.safeParse(findings);
   const seeded: readonly string[] = SEEDED;
-  const defects = variant === "broken" ? seeded : [];
+  const defects = activeDefects(variant, active);
   const probed = new Set(events.filter(event => event.browser).flatMap(event => event.probes ?? []));
   const listed = AnyFindingsSchema.safeParse(findings);
   const parsed = (listed.success ? listed.data.findings : []).map(finding => DiscoveryFindingSchema.safeParse(finding));
@@ -84,10 +84,10 @@ export function gradeDiscoveryClaims(variant: Variant, events: Event[], raw: unk
   return { checks, metrics };
 }
 
-export async function gradeDiscovery(variant: Variant, events: Event[], directory: string) {
+export async function gradeDiscovery(variant: Variant, events: Event[], directory: string, active: readonly string[] = SEEDED) {
   let metrics: Record<string, unknown> = {};
   const graded = await gradeArtifacts(directory, (result, findings) => {
-    const claims = gradeDiscoveryClaims(variant, events, result, findings);
+    const claims = gradeDiscoveryClaims(variant, events, result, findings, active);
     metrics = claims.metrics;
     return claims.checks;
   });

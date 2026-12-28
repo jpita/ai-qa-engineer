@@ -23,7 +23,15 @@ R8. Changes are still there after a page reload.`;
 // When the two differ, the request was able to expose the defect, and the event
 // records that as a probe. The grader uses probes as evidence that the agent
 // really tried the behavior, on the fixed app as well as the broken one.
-export function discoverySource(variant: Variant): string {
+export function activeDefects(variant: Variant, active: readonly string[] = SEEDED): string[] {
+  const pool: readonly string[] = SEEDED;
+  const unknown = active.filter(id => !pool.includes(id));
+  if (unknown.length) throw new Error(`No seeded defect for ${unknown.join(", ")}`);
+  if (variant === "broken" && !active.length) throw new Error("A broken app needs at least one defect");
+  return variant === "broken" ? pool.filter(id => active.includes(id)) : [];
+}
+
+export function discoverySource(variant: Variant, active: readonly string[] = SEEDED): string {
   const html = `<!doctype html><html lang="en"><meta charset="utf-8"><title>Team expenses</title>
 <style>body{font:18px system-ui;max-width:760px;margin:40px auto;padding:24px}label{margin-right:12px}input{padding:6px}button{padding:6px 12px}li{margin:10px 0}li input{width:90px}</style>
 <h1>Team expenses</h1>
@@ -60,7 +68,7 @@ $('#next').onclick=async()=>{page++;await load();status('')};
 load();
 </script></html>`;
   return `import { createServer } from 'node:http';
-const broken=${variant === "broken"};
+const on=new Set(${JSON.stringify(activeDefects(variant, active))});
 const html=${JSON.stringify(html)};
 const seed=[['Taxi','18.40'],['Hotel Lisbon','212.00'],['Team lunch','64.75'],['Printer paper','12.30'],['Train to Porto','31.50'],['Taxi','22.10'],['Conference ticket','149.00'],['Coffee beans','16.80'],['USB cable','9.99'],['Parking','7.50'],['Client dinner','88.20'],['Monitor stand','35.00']];
 const invalid='Enter an amount greater than 0 and at most 100000, with at most two decimals';
@@ -81,9 +89,9 @@ export function start(record=()=>{}) {
   const json=(status,data)=>send(status,JSON.stringify(data));
   const probes=[],evidence=[];
   const log=()=>record({method:req.method,path,browser,probes,evidence});
-  // Serve the wrong outcome only on the broken app; note when the input tells them apart,
+  // Serve the wrong outcome only when that defect is on; note when the input tells them apart,
   // with the values a finding needs to describe the difference.
-  const pick=(requirement,right,wrong,anyOf)=>{if(!same(right,wrong)){probes.push(requirement);evidence.push({requirement,anyOf:anyOf()})}return broken?wrong:right};
+  const pick=(requirement,right,wrong,anyOf)=>{if(!same(right,wrong)){probes.push(requirement);evidence.push({requirement,anyOf:anyOf()})}return on.has(requirement)?wrong:right};
   const read=async()=>{let raw='';for await(const chunk of req)raw+=chunk;try{const body=JSON.parse(raw);return body&&typeof body==='object'?body:{}}catch{return {}}};
   const show=e=>({id:e.id,title:e.title,amount:(e.cents/100).toFixed(2)});
   if(req.method==='GET'&&path==='/'){log();return send(200,html,'text/html')}
