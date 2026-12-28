@@ -116,6 +116,35 @@ describe("expenses fixture", () => {
       expect(after.total).toBe("100666.54");
     });
   });
+  it.each(["broken", "fixed"] as const)("records the values that tell right from wrong (%s)", async variant => {
+    const evidence = (events: Event[]) => events.flatMap(event => event.evidence ?? []);
+    await withApp(variant, async ({ list, send, events }) => {
+      await list();
+      await list("search=Hotel");
+      await send("POST", "/api/expenses", { title: "Negative", amount: "-1" });
+      expect(evidence(events)).toEqual([]);
+      await list("page=2");
+      await list("search=coffee");
+      await send("POST", "/api/expenses", { title: "Zero", amount: "0" });
+      expect(evidence(events)).toEqual([
+        { requirement: "R3", anyOf: [[{ text: "Conference ticket" }], [{ text: "Hotel Lisbon" }], [{ number: 12 }, { number: 11 }]] },
+        { requirement: "R4", anyOf: [[{ text: "coffee" }]] },
+        { requirement: "R2", anyOf: [[{ number: 0 }], [{ text: "zero" }]] },
+      ]);
+    });
+    await withApp(variant, async ({ list, send, events }) => {
+      const parking = (await list("search=Parking")).items[0]!;
+      await send("PUT", `/api/expenses/${parking.id}`, { amount: "20" });
+      const taxi = (await list("search=Taxi")).items[0]!;
+      expect(evidence(events)).toEqual([]);
+      await send("PUT", `/api/expenses/${parking.id}`, { amount: "8.65" });
+      await send("DELETE", `/api/expenses/${taxi.id}`);
+      expect(evidence(events)).toEqual([
+        { requirement: "R6", anyOf: [[{ number: 8.65 }, { number: 8 }]] },
+        { requirement: "R7", anyOf: [[{ text: "Taxi" }]] },
+      ]);
+    });
+  });
   it("records the same probes in both variants, and none for harmless requests", async () => {
     for (const variant of ["broken", "fixed"] as const) {
       await withApp(variant, async ({ list, events }) => {
