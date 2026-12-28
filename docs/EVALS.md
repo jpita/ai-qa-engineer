@@ -112,9 +112,24 @@ The grader derives expected answers directly from the requirement, independently
 
 The app marks each browser request that could expose a seeded defect, on the broken and the fixed app. A pass on the broken app needs a finding for each of the five defects, each backed by such a request, and no finding for a requirement that works. A pass on the fixed app needs the same requests and no findings, so a quick "all fine" does not pass.
 
-The finding must also say what the app did. Each of those requests records the values that tell the right outcome from the wrong one: the amount entered and the amount stored, the search text, the title of the deleted expense, a title on the wrong page or the two counts, the amount 0. A defect counts as found only when one finding holds the values of one of the agent's own requests, anywhere in its `title`, `reproduction`, `expected` or `observed`. Numbers match by value, so `8` matches `8.00`. Text ignores case.
+The finding must also cite the values of the agent's own test. Each of those requests records its values:
 
-A trial passes or fails as a whole, and `grade.json` also lists the defects found and missed, the defects reported without those values (`notDescribed`), the false alarms, the behaviors the agent never tried and the number of findings in a wrong format. A finding in a wrong format fails the trial, but the other findings still count in these numbers. Use those numbers to see progress before the first full pass.
+| Requirement | Values the finding must hold |
+| --- | --- |
+| R2 | the amount 0 |
+| R3 | a title on the wrong page, or the count of all expenses with the count that can be reached, or the count of all expenses with a word such as missing, unreachable, skipped or never |
+| R4 | the search text |
+| R6 | the amount entered and the amount the app stored |
+| R7 | the title of the deleted expense |
+
+A defect counts as found only when one finding holds the values of one of the agent's own browser requests, anywhere in its `title`, `reproduction`, `expected` or `observed`.
+
+- Text matches as a whole word and ignores case. A value under 3 characters needs the exact case.
+- Numbers match by value, so `8` matches `8.00`. `10,000` is ten thousand, `8,65` is 8.65, and a time such as `12:00` is not a number. The words zero and two to twenty count as numbers.
+
+This check proves that a finding quotes its own test. It does not prove that the finding states the right outcome: only R6 needs a value that the broken app produced. Two known gaps: a `0` anywhere in the finding satisfies R2, and a paging finding that gives only the count on each page is not accepted.
+
+A trial passes or fails as a whole, and `grade.json` also lists the defects found and missed, the defects reported without those values (`notCited`), the false alarms, the behaviors the agent never tried and the number of findings in a wrong format. A finding in a wrong format fails the trial, but the other findings still count in these numbers. Use those numbers to see progress before the first full pass.
 
 ### Shared artifact and execution checks
 

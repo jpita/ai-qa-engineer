@@ -160,7 +160,7 @@ const detail = (row: Row) => {
   const list = (name: string) => (row.metrics![name] as string[]).join(", ");
   const defects = row.metrics.defects as number;
   const parts = [defects ? `found ${(row.metrics.found as string[]).length}/${defects}` : ""];
-  for (const [label, name] of [["missed", "missed"], ["not described", "notDescribed"], ["false alarms", "falseAlarms"], ["not tried", "notTried"]] as const) if (list(name)) parts.push(`${label}: ${list(name)}`);
+  for (const [label, name] of [["missed", "missed"], ["values not cited", "notCited"], ["false alarms", "falseAlarms"], ["not tried", "notTried"]] as const) if (list(name)) parts.push(`${label}: ${list(name)}`);
   if (row.metrics.malformed) parts.push(`malformed findings: ${row.metrics.malformed as number}`);
   const text = parts.filter(Boolean).join("; ");
   return text && ` (${text})`;

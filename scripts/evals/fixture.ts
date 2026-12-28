@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 
 export type Variant = "broken" | "fixed";
-export type EvidenceValue = { number: number } | { text: string };
+export type EvidenceValue = { number: number } | { text: string } | { oneOf: string[] };
 // One alternative is enough, and a finding must hold every value of that alternative.
 export interface Evidence { requirement: string; anyOf: EvidenceValue[][] }
 export interface Event {

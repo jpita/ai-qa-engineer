@@ -4,6 +4,9 @@ import type { Variant } from "./fixture.js";
 // so claiming them is a false alarm.
 export const SEEDED = ["R2", "R3", "R4", "R6", "R7"] as const;
 
+// With the count of all expenses, one of these says that an expense cannot be reached.
+export const MISSING_WORDS = ["missing", "unreachable", "skipped", "skips", "never", "not shown", "not reachable", "not displayed", "not listed", "omitted", "hidden", "lost"];
+
 export const REQUIREMENTS = `R1. An expense needs a title. Without one the app shows an error and adds nothing.
 R2. An amount must be greater than 0 and at most 100000, with at most two decimals. Anything else shows an error and adds nothing.
 R3. The list shows the newest expense first, five per page. Next and Previous together reach every expense.
@@ -66,6 +69,7 @@ const cents=text=>{const value=/^\\d+(\\.\\d{1,2})?$/.test(String(text).trim())?
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const number=value=>({number:value});
 const text=value=>({text:value});
+const gone=${JSON.stringify({ oneOf: MISSING_WORDS })};
 export function start(record=()=>{}) {
  let id=0;
  let expenses=seed.map(([title,amount])=>({id:++id,title,cents:cents(amount)}));
@@ -92,7 +96,7 @@ export function start(record=()=>{}) {
    const first=(page-1)*5;
    const right=found.slice(first,first+5),wrong=found.slice(page>1?first+1:first,first+(page>1?6:5));
    const moved=[...right.filter(e=>!wrong.includes(e)),...wrong.filter(e=>!right.includes(e))];
-   const items=pick('R3',right,wrong,()=>[...moved.map(e=>[text(e.title)]),[number(found.length),number(found.length-1)]]);
+   const items=pick('R3',right,wrong,()=>[...moved.map(e=>[text(e.title)]),[number(found.length),number(found.length-1)],[number(found.length),gone]]);
    log();
    return json(200,{items:items.map(show),page,pages,total:(expenses.reduce((sum,e)=>sum+e.cents,0)/100).toFixed(2)});
   }
@@ -101,7 +105,7 @@ export function start(record=()=>{}) {
    const title=String(body.title??'').trim();
    const amount=cents(body.amount??'');
    if(!title){log();return json(400,{error:'Enter a title'})}
-   const accepted=pick('R2',amount>0,amount>=0,()=>[[number(0)],[text('zero')]]);
+   const accepted=pick('R2',amount>0,amount>=0,()=>[[number(0)]]);
    log();
    if(!accepted)return json(400,{error:invalid});
    expenses.push({id:++id,title,cents:amount});
