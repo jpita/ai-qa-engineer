@@ -126,9 +126,9 @@ jobs:
             for (const state of states) lines.push(`| ${state.task} | ${state.variant} | ${state.suite} | ${state.passed} of ${state.total} | ${percent(state.passAtK)} | ${percent(state.passHatK)} |`);
             const missed = summary.rows.filter((row) => row.metrics && !row.passed);
             if (missed.length > 0) {
-              lines.push("", "| Discovery trial | Found | Missed | False alarms | Not tried |", "| --- | --- | --- | --- | --- |");
+              lines.push("", "| Discovery trial | Found | Missed | False alarms | Not tried | Malformed findings |", "| --- | --- | --- | --- | --- | --- |");
               const list = (values) => values.join(", ") || "none";
-              for (const row of missed) lines.push(`| ${row.variant} ${row.trial} | ${row.metrics.found.length} of ${row.metrics.defects} | ${list(row.metrics.missed)} | ${list(row.metrics.falseAlarms)} | ${list(row.metrics.notTried)} |`);
+              for (const row of missed) lines.push(`| ${row.variant} ${row.trial} | ${row.metrics.found.length} of ${row.metrics.defects} | ${list(row.metrics.missed)} | ${list(row.metrics.falseAlarms)} | ${list(row.metrics.notTried)} | ${row.metrics.malformed} |`);
             }
           }
           console.log(lines.join("\n"));

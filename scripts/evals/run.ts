@@ -161,6 +161,7 @@ const detail = (row: Row) => {
   const defects = row.metrics.defects as number;
   const parts = [defects ? `found ${(row.metrics.found as string[]).length}/${defects}` : ""];
   for (const [label, name] of [["missed", "missed"], ["false alarms", "falseAlarms"], ["not tried", "notTried"]] as const) if (list(name)) parts.push(`${label}: ${list(name)}`);
+  if (row.metrics.malformed) parts.push(`malformed findings: ${row.metrics.malformed as number}`);
   const text = parts.filter(Boolean).join("; ");
   return text && ` (${text})`;
 };

@@ -112,7 +112,7 @@ The grader derives expected answers directly from the requirement, independently
 
 The app marks each browser request that could expose a seeded defect, on the broken and the fixed app. A pass on the broken app needs a finding for each of the five defects, each backed by such a request, and no finding for a requirement that works. A pass on the fixed app needs the same requests and no findings, so a quick "all fine" does not pass.
 
-A trial passes or fails as a whole, and `grade.json` also lists the defects found and missed, the false alarms and the behaviors the agent never tried. Use those numbers to see progress before the first full pass.
+A trial passes or fails as a whole, and `grade.json` also lists the defects found and missed, the false alarms, the behaviors the agent never tried and the number of findings in a wrong format. A finding in a wrong format fails the trial, but the other findings still count in these numbers. Use those numbers to see progress before the first full pass.
 
 ### Shared artifact and execution checks
 

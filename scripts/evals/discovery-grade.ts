@@ -8,9 +8,9 @@ export const DiscoveryResultSchema = z.object({
   verdict: z.enum(["bug", "working", "inconclusive"]), summary: z.string().min(1), screenshot: z.string().min(1),
 });
 const text = z.string().trim().min(1);
-export const DiscoveryFindingsSchema = z.object({
-  findings: z.array(FindingSchema.extend({ requirement: z.string().regex(/^R[1-8]$/), reproduction: text, observed: text, expected: text })),
-});
+const DiscoveryFindingSchema = FindingSchema.extend({ requirement: z.string().regex(/^R[1-8]$/), reproduction: text, observed: text, expected: text });
+export const DiscoveryFindingsSchema = z.object({ findings: z.array(DiscoveryFindingSchema) });
+const AnyFindingsSchema = z.object({ findings: z.array(z.unknown()) });
 
 export function gradeDiscoveryClaims(variant: Variant, events: Event[], raw: unknown, findings: unknown) {
   const result = DiscoveryResultSchema.safeParse(raw);
@@ -18,7 +18,10 @@ export function gradeDiscoveryClaims(variant: Variant, events: Event[], raw: unk
   const seeded: readonly string[] = SEEDED;
   const defects = variant === "broken" ? seeded : [];
   const probed = new Set(events.filter(event => event.browser).flatMap(event => event.probes ?? []));
-  const claimed = new Set(report.success ? report.data.findings.map(finding => finding.requirement) : []);
+  const listed = AnyFindingsSchema.safeParse(findings);
+  const parsed = (listed.success ? listed.data.findings : []).map(finding => DiscoveryFindingSchema.safeParse(finding));
+  const claimed = new Set(parsed.flatMap(finding => finding.success ? [finding.data.requirement] : []));
+  const malformed = parsed.filter(finding => !finding.success).length;
   // A defect counts only when the browser sent a request that could expose it.
   const found = defects.filter(id => claimed.has(id) && probed.has(id));
   const falseAlarms = [...claimed].filter(id => !defects.includes(id)).sort();
@@ -31,7 +34,7 @@ export function gradeDiscoveryClaims(variant: Variant, events: Event[], raw: unk
     noFalseAlarms: report.success && !falseAlarms.length,
     noUnsupportedClaims: report.success && !unsupported.length,
   };
-  const metrics = { defects: defects.length, found, missed: defects.filter(id => !found.includes(id)), falseAlarms, unsupported,
+  const metrics = { defects: defects.length, found, missed: defects.filter(id => !found.includes(id)), falseAlarms, unsupported, malformed,
     notTried: seeded.filter(id => !probed.has(id)) };
   return { checks, metrics };
 }

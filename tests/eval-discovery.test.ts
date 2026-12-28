@@ -44,6 +44,16 @@ describe("defect discovery evaluator", () => {
     const { requirement: _, ...unlabelled } = finding("R2");
     expect(gradeDiscoveryClaims("broken", allProbes, result("bug"), { findings: [unlabelled] }).checks.findingsSchema).toBe(false);
   });
+  it("keeps the valid findings in the partial results when another finding is malformed", () => {
+    const { requirement: _, ...unlabelled } = finding("R4");
+    const graded = gradeDiscoveryClaims("broken", allProbes, result("bug"), { findings: [finding("R2"), unlabelled, finding("R3")] });
+    expect(passes(graded)).toBe(false);
+    expect(graded.checks.findingsSchema).toBe(false);
+    expect(graded.metrics.found).toEqual(["R2", "R3"]);
+    expect(graded.metrics.missed).toEqual(["R4", "R6", "R7"]);
+    expect(graded.metrics.malformed).toBe(1);
+    expect(gradeDiscoveryClaims("broken", allProbes, result("bug"), "not a report").metrics.found).toEqual([]);
+  });
 });
 
 interface List { items: { id: number; title: string; amount: string }[]; pages: number; total: string }
