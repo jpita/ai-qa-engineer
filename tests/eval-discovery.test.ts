@@ -1,3 +1,4 @@
+import { get } from "node:http";
 import { chromium } from "playwright";
 import { describe, expect, it } from "vitest";
 import { BLANK_WORDS, MISSING_WORDS, SEEDED, activeDefects, discoverySource } from "../scripts/evals/discovery-fixture.js";
@@ -174,12 +175,13 @@ interface List { items: { id: number; title: string; amount: string }[]; pages: 
 const ID = { oldest: 1, newerTaxi: 6, Parking: 10 };
 
 describe("expenses fixture", () => {
-  async function withApp(variant: Variant, run: (api: { list: (query?: string) => Promise<List>; send: (method: string, path: string, body?: unknown) => Promise<Response>; events: Event[] }) => Promise<void>, active?: readonly string[]) {
+  async function withApp(variant: Variant, run: (api: { list: (query?: string) => Promise<List>; send: (method: string, path: string, body?: unknown) => Promise<Response>; plain: (path: string) => Promise<void>; events: Event[] }) => Promise<void>, active?: readonly string[]) {
     const fixture = await startFixture(discoverySource(variant, active));
     try {
       await run({
         list: async (query = "") => await (await fetch(`${fixture.url}/api/expenses?${query}`)).json() as List,
         send: (method, path, body) => fetch(fixture.url + path, { method, body: body === undefined ? undefined : JSON.stringify(body) }),
+        plain: path => new Promise<void>((resolve, reject) => { get(fixture.url + path, response => response.resume().on("end", resolve)).on("error", reject); }),
         events: fixture.events,
       });
     } finally { await fixture.close(); }
@@ -258,6 +260,19 @@ describe("expenses fixture", () => {
       expect(graded("The expense with the empty title and amount 5 is gone").found).toEqual([defect]);
       expect(graded("An expense is gone").notCited).toEqual([defect]);
     }, active);
+  });
+  it("leaves the app alone when the page load does not come from a browser", async () => {
+    for (const variant of ["broken", "fixed"] as const) {
+      await withApp(variant, async ({ list, send, plain, events }) => {
+        await send("POST", "/api/expenses", { title: "Kept", amount: "3" });
+        await plain("/");
+        expect(events.at(-1), variant).toMatchObject({ path: "/", browser: false, probes: [] });
+        expect((await list()).items[0]!.title, variant).toBe("Kept");
+        await send("GET", "/");
+        expect(events.at(-1), variant).toMatchObject({ path: "/", browser: true, probes: ["R8"] });
+        expect((await list()).items[0]!.title, variant).toBe(variant === "broken" ? "Monitor stand" : "Kept");
+      }, ["R8"]);
+    }
   });
   it("marks nothing when the outcome needs two defects", async () => {
     for (const [active, status] of [[["R1"], 400], [["R2"], 400], [["R1", "R2"], 201]] as const) {

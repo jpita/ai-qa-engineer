@@ -105,9 +105,12 @@ export function start(record=()=>{}) {
   const read=async()=>{let raw='';for await(const chunk of req)raw+=chunk;try{const body=JSON.parse(raw);return body&&typeof body==='object'?body:{}}catch{return {}}};
   const show=e=>({id:e.id,title:e.title,amount:(e.cents/100).toFixed(2)});
   if(req.method==='GET'&&path==='/'){
-   const changed=[...expenses.filter(e=>!loaded.some(old=>same(old,e))),...loaded.filter(old=>!expenses.some(e=>e.id===old.id))];
-   expenses=pick('R8',expenses,loaded,()=>unique(changed.map(cite)));
-   loaded=expenses.map(copy);
+   // Only a page load from a browser is a reload. A load from another client changes nothing.
+   if(browser){
+    const changed=[...expenses.filter(e=>!loaded.some(old=>same(old,e))),...loaded.filter(old=>!expenses.some(e=>e.id===old.id))];
+    expenses=pick('R8',expenses,loaded,()=>unique(changed.map(cite)));
+    loaded=expenses.map(copy);
+   }
    log();
    return send(200,html,'text/html');
   }
