@@ -1,13 +1,15 @@
 import { chromium } from "playwright";
 import { describe, expect, it } from "vitest";
 import { SEEDED, discoverySource } from "../scripts/evals/discovery-fixture.js";
-import { gradeDiscoveryClaims } from "../scripts/evals/discovery-grade.js";
-import { startFixture, type Event, type Variant } from "../scripts/evals/fixture.js";
+import { gradeDiscoveryClaims, mentions } from "../scripts/evals/discovery-grade.js";
+import { startFixture, type Event, type EvidenceValue, type Variant } from "../scripts/evals/fixture.js";
 import { selectTasks, tasks } from "../scripts/evals/tasks.js";
 
-const probe = (id: string, browser = true): Event => ({ method: "GET", path: "/api/expenses", browser, probes: [id] });
+const VALUES: Record<string, EvidenceValue[]> = { R2: [{ number: 0 }], R3: [{ text: "Hotel Lisbon" }], R4: [{ text: "coffee" }], R6: [{ number: 8.65 }, { number: 8 }], R7: [{ text: "Taxi" }] };
+const STEPS: Record<string, string> = { R2: "Add an expense with amount 0", R3: "Go to page 2 and look for Hotel Lisbon", R4: "Search for coffee", R6: "Save 8.65 on Parking, the field then shows 8.00", R7: "Delete one Taxi" };
+const probe = (id: string, browser = true): Event => ({ method: "GET", path: "/api/expenses", browser, probes: [id], evidence: [{ requirement: id, anyOf: [VALUES[id]!] }] });
 const allProbes = SEEDED.map(id => probe(id));
-const finding = (requirement: string) => ({ requirement, title: "Wrong", feature: "Expenses", endpoint: "GET /api/expenses", severity: "medium", reproduction: "Steps", observed: "A", expected: "B" });
+const finding = (requirement: string) => ({ requirement, title: "Wrong", feature: "Expenses", endpoint: "GET /api/expenses", severity: "medium", reproduction: STEPS[requirement] ?? "Steps", observed: "A", expected: "B" });
 const report = (...ids: string[]) => ({ findings: ids.map(finding) });
 const result = (verdict: string) => ({ verdict, summary: "Tested all requirements", screenshot: "evidence.png" });
 const passes = (graded: ReturnType<typeof gradeDiscoveryClaims>) => Object.values(graded.checks).every(Boolean);
@@ -53,6 +55,43 @@ describe("defect discovery evaluator", () => {
     expect(graded.metrics.missed).toEqual(["R4", "R6", "R7"]);
     expect(graded.metrics.malformed).toBe(1);
     expect(gradeDiscoveryClaims("broken", allProbes, result("bug"), "not a report").metrics.found).toEqual([]);
+  });
+  it("rejects a finding that does not say what the app did", () => {
+    const vague = { ...finding("R6"), reproduction: "Save a new amount with decimals, the cents are lost" };
+    const graded = gradeDiscoveryClaims("broken", allProbes, result("bug"), { findings: [...report("R2", "R3", "R4", "R7").findings, vague] });
+    expect(passes(graded)).toBe(false);
+    expect(graded.checks.describedEveryClaim).toBe(false);
+    expect(graded.metrics.found).toEqual(["R2", "R3", "R4", "R7"]);
+    expect(graded.metrics.notDescribed).toEqual(["R6"]);
+    const half = { ...finding("R6"), reproduction: "Save 8.65 on Parking, the cents are lost" };
+    expect(gradeDiscoveryClaims("broken", allProbes, result("bug"), { findings: [half] }).metrics.notDescribed).toEqual(["R6"]);
+  });
+  it("accepts the values in any field of the finding", () => {
+    for (const field of ["title", "reproduction", "expected", "observed"] as const) {
+      const moved = { ...finding("R6"), reproduction: "Steps", [field]: "Saved 8.65, the app shows 8.00" };
+      const graded = gradeDiscoveryClaims("broken", allProbes, result("bug"), { findings: [moved] });
+      expect(graded.metrics.found, field).toEqual(["R6"]);
+      expect(graded.metrics.notDescribed, field).toEqual([]);
+    }
+    const split = { ...finding("R6"), reproduction: "Save a new amount", expected: "8.65", observed: "8.00" };
+    expect(gradeDiscoveryClaims("broken", allProbes, result("bug"), { findings: [split] }).metrics.found).toEqual(["R6"]);
+  });
+  it("matches numbers by value", () => {
+    for (const text of ["8", "shows 8.00", "8.0, not 8.65", "It shows 8.", "(8)"]) expect(mentions(text, { number: 8 }), text).toBe(true);
+    for (const text of ["18", "8.65", "8.65x", "80", "0.8", "R8", "8th", "none"]) expect(mentions(text, { number: 8 }), text).toBe(false);
+    expect(mentions("saved 18.65", { number: 8.65 })).toBe(false);
+    expect(mentions("saved 8.65.", { number: 8.65 })).toBe(true);
+    expect(mentions("Searched for COFFEE", { text: "coffee" })).toBe(true);
+    expect(mentions("Searched for tea", { text: "coffee" })).toBe(false);
+  });
+  it("uses only the values from the agent's own browser requests", () => {
+    const withoutValues = SEEDED.map(id => ({ ...probe(id), evidence: [] }));
+    const direct = SEEDED.map(id => probe(id, false));
+    const graded = gradeDiscoveryClaims("broken", [...withoutValues, ...direct], result("bug"), report(...SEEDED));
+    expect(graded.metrics.found).toEqual([]);
+    expect(graded.metrics.notDescribed).toEqual([...SEEDED]);
+    const other = gradeDiscoveryClaims("broken", allProbes, result("bug"), { findings: [{ ...finding("R4"), reproduction: "Search for taxi" }] });
+    expect(other.metrics.notDescribed).toEqual(["R4"]);
   });
 });
 
