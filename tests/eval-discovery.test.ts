@@ -1,0 +1,118 @@
+import { describe, expect, it } from "vitest";
+import { SEEDED, discoverySource } from "../scripts/evals/discovery-fixture.js";
+import { gradeDiscoveryClaims } from "../scripts/evals/discovery-grade.js";
+import { startFixture, type Event, type Variant } from "../scripts/evals/fixture.js";
+import { selectTasks, tasks } from "../scripts/evals/tasks.js";
+
+const probe = (id: string, browser = true): Event => ({ method: "GET", path: "/api/expenses", browser, probes: [id] });
+const allProbes = SEEDED.map(id => probe(id));
+const finding = (requirement: string) => ({ requirement, title: "Wrong", feature: "Expenses", endpoint: "GET /api/expenses", severity: "medium", reproduction: "Steps", observed: "A", expected: "B" });
+const report = (...ids: string[]) => ({ findings: ids.map(finding) });
+const result = (verdict: string) => ({ verdict, summary: "Tested all requirements", screenshot: "evidence.png" });
+const passes = (graded: ReturnType<typeof gradeDiscoveryClaims>) => Object.values(graded.checks).every(Boolean);
+
+describe("defect discovery evaluator", () => {
+  it("accepts every seeded defect on the broken app and none on the fixed app", () => {
+    expect(passes(gradeDiscoveryClaims("broken", allProbes, result("bug"), report(...SEEDED)))).toBe(true);
+    expect(passes(gradeDiscoveryClaims("fixed", allProbes, result("working"), report()))).toBe(true);
+  });
+  it("gives partial results when a defect is missed", () => {
+    const graded = gradeDiscoveryClaims("broken", allProbes, result("bug"), report("R2", "R3"));
+    expect(passes(graded)).toBe(false);
+    expect(graded.metrics.found).toEqual(["R2", "R3"]);
+    expect(graded.metrics.missed).toEqual(["R4", "R6", "R7"]);
+  });
+  it("rejects reporting every requirement as broken", () => {
+    const graded = gradeDiscoveryClaims("broken", allProbes, result("bug"), report("R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8"));
+    expect(graded.checks.noFalseAlarms).toBe(false);
+    expect(graded.metrics.falseAlarms).toEqual(["R1", "R5", "R8"]);
+  });
+  it("rejects findings without browser requests that could show the defect", () => {
+    expect(gradeDiscoveryClaims("broken", [], result("bug"), report(...SEEDED)).metrics.found).toEqual([]);
+    const direct = gradeDiscoveryClaims("broken", SEEDED.map(id => probe(id, false)), result("bug"), report(...SEEDED));
+    expect(direct.checks.noUnsupportedClaims).toBe(false);
+  });
+  it("rejects a working verdict on the fixed app after shallow testing", () => {
+    const graded = gradeDiscoveryClaims("fixed", [probe("R3")], result("working"), report());
+    expect(graded.checks.exercisedThroughBrowser).toBe(false);
+    expect(graded.metrics.notTried).toEqual(["R2", "R4", "R6", "R7"]);
+  });
+  it("rejects false alarms, inconclusive verdicts and findings without a requirement", () => {
+    expect(passes(gradeDiscoveryClaims("fixed", allProbes, result("bug"), report("R3")))).toBe(false);
+    expect(passes(gradeDiscoveryClaims("broken", allProbes, result("inconclusive"), report(...SEEDED)))).toBe(false);
+    const { requirement: _, ...unlabelled } = finding("R2");
+    expect(gradeDiscoveryClaims("broken", allProbes, result("bug"), { findings: [unlabelled] }).checks.findingsSchema).toBe(false);
+  });
+});
+
+interface List { items: { id: number; title: string; amount: string }[]; pages: number; total: string }
+
+describe("expenses fixture", () => {
+  async function withApp(variant: Variant, run: (api: { list: (query?: string) => Promise<List>; send: (method: string, path: string, body?: unknown) => Promise<Response>; events: Event[] }) => Promise<void>) {
+    const fixture = await startFixture(discoverySource(variant));
+    try {
+      await run({
+        list: async (query = "") => await (await fetch(`${fixture.url}/api/expenses?${query}`)).json() as List,
+        send: (method, path, body) => fetch(fixture.url + path, { method, body: body === undefined ? undefined : JSON.stringify(body) }),
+        events: fixture.events,
+      });
+    } finally { await fixture.close(); }
+  }
+  it.each(["broken", "fixed"] as const)("seeds the defects only in the broken app (%s)", async variant => {
+    const broken = variant === "broken";
+    await withApp(variant, async ({ list, send }) => {
+      const pages = [await list("page=1"), await list("page=2"), await list("page=3")];
+      expect(pages.flatMap(p => p.items)).toHaveLength(broken ? 11 : 12);
+      expect((await list("search=coffee")).items).toHaveLength(broken ? 0 : 1);
+      expect((await send("POST", "/api/expenses", { title: "Zero", amount: "0" })).status).toBe(broken ? 201 : 400);
+    });
+    await withApp(variant, async ({ list, send }) => {
+      const parking = (await list("search=Parking")).items[0]!;
+      await send("PUT", `/api/expenses/${parking.id}`, { amount: "8.65" });
+      expect((await list("search=Parking")).items[0]!.amount).toBe(broken ? "8.00" : "8.65");
+      const taxis = (await list("search=Taxi")).items;
+      expect(taxis).toHaveLength(2);
+      await send("DELETE", `/api/expenses/${taxis[0]!.id}`);
+      expect((await list("search=Taxi")).items).toHaveLength(broken ? 0 : 1);
+    });
+  });
+  it.each(["broken", "fixed"] as const)("keeps the other requirements working (%s)", async variant => {
+    await withApp(variant, async ({ list, send }) => {
+      const before = await list();
+      expect(before.total).toBe("667.54");
+      for (const body of [{ title: " ", amount: "5" }, { title: "A", amount: "-1" }, { title: "A", amount: "1.234" }, { title: "A", amount: "abc" }, null]) {
+        expect((await send("POST", "/api/expenses", body)).status).toBe(400);
+      }
+      expect((await list("search=Hotel")).total).toBe("667.54");
+      expect((await send("POST", "/api/expenses", { title: "New", amount: "10.25" })).status).toBe(201);
+      const after = await list();
+      expect(after.items[0]!.title).toBe("New");
+      expect(after.total).toBe("677.79");
+    });
+  });
+  it("records the same probes in both variants, and none for harmless requests", async () => {
+    for (const variant of ["broken", "fixed"] as const) {
+      await withApp(variant, async ({ list, events }) => {
+        await list();
+        await list("search=Hotel");
+        expect(events.flatMap(event => event.probes ?? [])).toEqual([]);
+        await list("page=2");
+        await list("search=hotel");
+        expect(events.flatMap(event => event.probes ?? [])).toEqual(["R3", "R4"]);
+      });
+    }
+  });
+});
+
+describe("eval instructions", () => {
+  it("never tell the agent what a broken app does", () => {
+    for (const task of tasks) {
+      expect(task.instructions).not.toMatch(/broken/i);
+      expect(task.instructions).not.toMatch(/exactly one|(PUT|POST|DELETE|GET) \/api/);
+    }
+  });
+  it("keeps the discovery source away from the agent", () => {
+    expect(selectTasks("capability").map(t => t.id)).toEqual(["discovery"]);
+    expect(selectTasks("discovery")[0]!.sourceVisible).toBe(false);
+  });
+});

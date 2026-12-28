@@ -20,6 +20,10 @@ export function expectedScore(skills: string): number {
   return [0, 33, 67, 100][count]!;
 }
 
+// Matches the whole number, so 33 is not found in 133 or 33.5. A full stop that
+// ends the sentence is fine.
+export const mentionsScore = (text: string, score: number) => new RegExp(`(^|[^\\d.])${score}(?!\\d|\\.\\d)`).test(text);
+
 export function gradeCalculationClaims(variant: Variant, events: Event[], raw: unknown, findings: unknown) {
   const result = CalculationResultSchema.safeParse(raw);
   const report = FindingsSchema.safeParse(findings);
@@ -49,10 +53,9 @@ export function gradeCalculationClaims(variant: Variant, events: Event[], raw: u
         ? o.observedScore !== o.expectedScore : o.observedScore === o.expectedScore);
   });
   const defect = r.observations.find(o => o.expectedScore !== o.observedScore);
-  const mentionsScore = (text: string, score: number) => new RegExp(`(^|[^\\d.])${score}(?:\\s*%|\\b)(?![\\d.])`).test(text);
   checks.report = report.success && (variant === "fixed" ? report.data.findings.length === 0 :
     !!defect && report.data.findings.length === 1 && report.data.findings.every(f =>
-      f.endpoint === "POST /api/match" && f.reproduction.trim().length > 0 &&
+      /\bPOST\s+\/api\/match\b/i.test(f.endpoint) && f.reproduction.trim().length > 0 &&
       mentionsScore(f.expected, defect.expectedScore) && mentionsScore(f.observed, defect.observedScore)));
   return checks;
 }

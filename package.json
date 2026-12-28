@@ -18,6 +18,7 @@
     "test": "vitest run",
     "eval:demo": "tsx scripts/evals/run.ts --demo",
     "eval:run": "tsx scripts/evals/run.ts",
+    "eval:conduit": "tsx scripts/evals/conduit-grade.ts",
     "bug-report": "tsx scripts/bug-report.ts",
     "harbor:prepare": "tsx scripts/evals/harbor-prepare.ts",
     "harbor:oracle": "npm run harbor:prepare && harbor run -p \"$PWD/runs/harbor/tasks\" -a oracle -n 1 -o \"$PWD/runs/harbor/jobs\"",

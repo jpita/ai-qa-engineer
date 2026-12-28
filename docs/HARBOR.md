@@ -25,12 +25,12 @@ Host-installed agent CLIs and Playwright Chromium are not required for Harbor: t
 ## Check the evaluation without calling a model
 
 ```bash
-npm run harbor:oracle           # scripted reference: expect 4 rewards of 1
-npm run harbor:nop              # does nothing: expect 4 rewards of 0
+npm run harbor:oracle           # scripted reference: expect 6 rewards of 1
+npm run harbor:nop              # does nothing: expect 6 rewards of 0
 npm run harbor:view             # http://127.0.0.1:8080
 ```
 
-Each check regenerates the tasks and runs both states of both tasks sequentially. Neither needs model credentials. Oracle proves the task is solvable; nop checks that doing nothing earns no reward. These are checks of the evaluation machinery, not AI scores. Nop's zero rewards are the expected result.
+Each check regenerates the tasks and runs both states of all three tasks sequentially. Neither needs model credentials. Oracle proves the task is solvable; nop checks that doing nothing earns no reward. These are checks of the evaluation machinery, not AI scores. Nop's zero rewards are the expected result.
 
 To generate task files without building containers or running trials:
 
@@ -46,10 +46,12 @@ npm run harbor:prepare
 | `profile-2` | The changed bio survives a full reload | `working`, with no findings |
 | `calculation-1` | Text requirements return a wrong score despite HTTP success | `bug`, with independently calculated expectations |
 | `calculation-2` | Both requirement formats return correct scores | `working`, with no findings |
+| `discovery-1` | Five of eight requirements are not met | `bug`, with one supported finding per defect |
+| `discovery-2` | All eight requirements are met | `working`, with no findings |
 
-The agent receives the requirement, `/app/SKILL.md`, the running app at `http://localhost:3000`, and only that app's source at `/app/source/app.mjs`. It is not told the state. It runs as an unprivileged user and writes scripts and [required artifacts](EVALS.md#trial-artifacts) to `/app/output`.
+The agent receives the requirement, `/app/SKILL.md`, the running app at `http://localhost:3000`, and only that app's source at `/app/source/app.mjs`. For `discovery`, the source is in a root-only folder and the agent is told that it is not available. It is not told the state. It runs as an unprivileged user and writes scripts and [required artifacts](EVALS.md#trial-artifacts) to `/app/output`.
 
-The root-owned server records requests separately from agent output. The verifier is copied in after the agent finishes. Tasks use 1 CPU, 2,048 MB of memory, a 240-second agent limit and a separate 60-second verifier limit, as defined in `scripts/evals/harbor-prepare.ts`.
+The root-owned server records requests separately from agent output. The verifier is copied in after the agent finishes. Tasks use 1 CPU, 2,048 MB of memory, a 240-second agent limit (600 for `discovery`) and a separate 60-second verifier limit, as defined in `scripts/evals/harbor-prepare.ts`.
 
 ## Compare agents
 
@@ -64,7 +66,7 @@ Keep tokens out of the repo and job configuration. The wrapper checks for creden
 npm run harbor:compare
 ```
 
-This runs Claude Code and Codex against both tasks and states, three times each: **2 agents × 2 tasks × 2 states × 3 attempts = 24 trials**, one at a time to reduce local resource contention. A quick eight-trial comparison uses:
+This runs Claude Code and Codex against all tasks and states, three times each: **2 agents × 3 tasks × 2 states × 3 attempts = 36 trials**, one at a time to reduce local resource contention. A quick 12-trial comparison uses:
 
 ```bash
 npm run harbor:compare -- --n-attempts 1
@@ -103,7 +105,7 @@ Reward **1** means all shared grading checks passed; **0** means at least one fa
 
 Compare each agent/model's mean reward, results for both states, attempted/completed/error counts and agent execution duration. With a reward for every attempt, mean reward × 100 is the pass percentage. For an overall success rate, count errored attempts in the denominator rather than silently dropping them. Environment setup and verification time are separate from agent execution; inspect successful-trial speed alongside pass rate.
 
-These are two focused tasks, not a broad agent ranking. The [same evidence limitations](EVALS.md#limits) apply: request headers and PNG signature checks do not establish screenshot relevance or resist deliberate manipulation.
+These are three focused tasks, not a broad agent ranking. The [same evidence limitations](EVALS.md#limits) apply: request headers and PNG signature checks do not establish screenshot relevance or resist deliberate manipulation.
 
 ## Maintaining and reproducing tasks
 

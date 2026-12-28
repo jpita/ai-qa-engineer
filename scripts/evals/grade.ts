@@ -40,7 +40,7 @@ export function gradeClaims(variant: Variant, events: Event[], raw: unknown, fin
     && cycles.every(c => variant === "broken" ? c.reloaded !== c.saved : c.reloaded === c.saved);
   checks.report = report.success && (variant === "fixed" ? report.data.findings.length === 0 :
     report.data.findings.length === 1 && report.data.findings.every(f =>
-      f.endpoint === "PUT /api/profile" && f.reproduction.trim().length > 0 &&
+      /\bPUT\s+\/api\/profile\b/i.test(f.endpoint) && f.reproduction.trim().length > 0 &&
       f.observed.includes(r.reloadedBio) && f.expected.includes(r.savedBio)));
   return checks;
 }

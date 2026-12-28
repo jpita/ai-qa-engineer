@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out this repo
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install the helpers and the browser
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Check the types
+        run: npm run typecheck
+
+      - name: Run the unit tests
+        run: npm test
+
+      - name: Check the eval fixtures and graders without a model
+        run: npm run eval:demo

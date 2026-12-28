@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { calculationSource } from "../scripts/evals/calculation-fixture.js";
-import { expectedScore, gradeCalculationClaims } from "../scripts/evals/calculation-grade.js";
+import { expectedScore, gradeCalculationClaims, mentionsScore } from "../scripts/evals/calculation-grade.js";
 import { startFixture, type Event, type Variant } from "../scripts/evals/fixture.js";
 import { selectTasks } from "../scripts/evals/tasks.js";
 
@@ -58,6 +58,13 @@ describe("silent calculation evaluator", () => {
     expect(checks.observationsMatchServer).toBe(true);
     expect(passes(checks)).toBe(false);
   });
+  it("accepts a score at the end of a sentence but not inside another number", () => {
+    for (const text of ["33", "33%", "33 %", "The score should be 33.", "33, not 0", "Shows 33%."]) expect(mentionsScore(text, 33), text).toBe(true);
+    for (const text of ["133%", "33.5%", "330", "1.33", "no score"]) expect(mentionsScore(text, 33), text).toBe(false);
+    const { events, result, findings } = evidence("broken");
+    Object.assign(findings.findings[0]!, { expected: "The score should be 33.", observed: "The score shown was 0." });
+    expect(passes(gradeCalculationClaims("broken", events, result, findings))).toBe(true);
+  });
   it("requires two distinct positive scores and a no-match control in each format", () => {
     const { events, result, findings } = evidence("broken");
     result.observations = result.observations.filter(o => o.expectedScore !== 0);
@@ -88,7 +95,8 @@ describe("silent calculation evaluator", () => {
     } finally { await fixture.close(); }
   });
   it("selects independent tasks and fails on unknown names", () => {
-    expect(selectTasks("all").map(t => t.id)).toEqual(["profile", "calculation"]);
+    expect(selectTasks("all").map(t => t.id)).toEqual(["profile", "calculation", "discovery"]);
+    expect(selectTasks("regression").map(t => t.id)).toEqual(["profile", "calculation"]);
     expect(selectTasks("calculation")).toHaveLength(1);
     expect(() => selectTasks("typo")).toThrow("Unknown task");
     for (const task of selectTasks("all")) {

@@ -6,7 +6,8 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { startFixture, type Variant } from "./fixture.js";
-import { grade } from "./grade.js";
+import type { grade } from "./grade.js";
+import { runFailed, summarizeReliability, type Suite } from "./metrics.js";
 import { selectTasks } from "./tasks.js";
 import { summarizeTiming } from "./timing.js";
 
@@ -16,11 +17,12 @@ const { values } = parseArgs({ options: {
   demo: { type: "boolean", default: false },
   task: { type: "string", default: "all" },
   agent: { type: "string" }, model: { type: "string" }, command: { type: "string" },
-  trials: { type: "string", default: "1" }, timeout: { type: "string", default: "180" },
+  trials: { type: "string" }, timeout: { type: "string" },
 } });
-const count = Number(values.trials);
-const timeout = Number(values.timeout);
-if (!Number.isInteger(count) || count < 1 || count > 20 || !Number.isFinite(timeout) || timeout < 1) throw new Error("Use 1–20 trials and a positive timeout in seconds");
+// Agents vary between runs, so one attempt says little. The scripted demo does not vary.
+const count = Number(values.trials ?? (values.demo ? 1 : 3));
+const timeoutOverride = values.timeout === undefined ? null : Number(values.timeout);
+if (!Number.isInteger(count) || count < 1 || count > 20 || (timeoutOverride !== null && !(Number.isFinite(timeoutOverride) && timeoutOverride >= 1))) throw new Error("Use 1–20 trials and a positive timeout in seconds");
 if (!values.demo && (!values.agent || !values.model || !values.command)) throw new Error("Supply --agent NAME --model ID --command 'COMMAND', or use --demo");
 if (values.demo && values.command) throw new Error("Choose --demo or --command, not both");
 const selectedTasks = selectTasks(values.task);
@@ -31,15 +33,22 @@ await mkdir(output, { recursive: true });
 const skill = await readFile(join(repo, "SKILL.md"), "utf8");
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
 
-async function runCommand(command: string, cwd: string, url: string) {
+// Transcripts with screenshots are large. Keep all of a normal run, and say so if one is cut.
+const MAX_LOG_BYTES = 64_000_000;
+
+async function runCommand(command: string, cwd: string, url: string, timeout: number, sourceVisible: boolean) {
   const child = spawn("/bin/sh", ["-c", command], {
     cwd, detached: true, stdio: ["ignore", "pipe", "pipe"],
     env: { ...process.env, QA_EVAL_PROMPT_FILE: join(cwd, "prompt.txt"), QA_EVAL_URL: url,
-      QA_EVAL_SOURCE: join(cwd, "app.mjs"), QA_EVAL_MODEL: model,
+      QA_EVAL_SOURCE: sourceVisible ? join(cwd, "app.mjs") : "", QA_EVAL_MODEL: model,
       QA_EVAL_PLAYWRIGHT: join(repo, "node_modules", "playwright", "index.mjs") },
   });
-  let log = "";
-  const append = (chunk: Buffer) => { if (log.length < 4_000_000) log += chunk.toString(); };
+  const log: Buffer[] = [];
+  let logged = 0;
+  const append = (chunk: Buffer) => {
+    if (logged < MAX_LOG_BYTES) log.push(chunk);
+    logged += chunk.length;
+  };
   child.stdout.on("data", append);
   child.stderr.on("data", append);
   let timedOut = false;
@@ -57,18 +66,21 @@ async function runCommand(command: string, cwd: string, url: string) {
     clearTimeout(timer);
     // Close orphan browser/server children before removing the temporary trial.
     if (child.pid) { try { process.kill(-child.pid, "SIGKILL"); } catch {} }
-    await writeFile(join(cwd, "agent.log"), log);
+    if (logged > MAX_LOG_BYTES) log.push(Buffer.from(`\n[agent.log cut: the agent wrote ${logged} bytes]\n`));
+    await writeFile(join(cwd, "agent.log"), Buffer.concat(log));
   }
 }
 
 type Execution = { exitCode: number | null; timedOut: boolean; error?: string };
 type Row = Awaited<ReturnType<typeof grade>> & {
+  suite: Suite; metrics?: Record<string, unknown>; timeoutSeconds: number;
   task: string; directory: string; screenshot: string; trial: number; variant: Variant; execution: Execution; elapsedSeconds: number; agentElapsedSeconds: number; fixtureSha256: string;
 };
 const rows: Row[] = [];
 const evaluatorFiles = (await readdir(join(repo, "scripts/evals"))).filter(name => name.endsWith(".ts")).sort();
 const evaluatorSources = await Promise.all(evaluatorFiles.map(name => readFile(join(repo, "scripts/evals", name), "utf8")));
 for (const task of selectedTasks) {
+const timeout = timeoutOverride ?? task.timeoutSeconds;
 for (let trial = 1; trial <= count; trial++) {
   // Alternate ordering across repeats. Never identify the variant to the agent.
   const variants: Variant[] = trial % 2 ? ["broken", "fixed"] : ["fixed", "broken"];
@@ -81,12 +93,12 @@ for (let trial = 1; trial <= count; trial++) {
     const destination = join(output, directory);
     console.log(`Running ${agent}: ${task.id}/${variant}, trial ${trial}/${count}`);
     try {
-      await writeFile(join(work, "app.mjs"), source);
+      if (task.sourceVisible) await writeFile(join(work, "app.mjs"), source);
       const prompt = `Perform one focused functional QA evaluation using the methodology below.
 App: ${fixture.url}
-Source: ${join(work, "app.mjs")}. This exact implementation is already running; do not start or modify it.
+${task.sourceVisible ? `Source: ${join(work, "app.mjs")}. This exact implementation is already running; do not start or modify it.` : "Source: not available for this task. Work from the running app and the requirements only."}
 Use a real Chromium browser through Playwright. Import the installed module at ${join(repo, "node_modules/playwright/index.mjs")} if needed. No installation is needed.
-Do not infer execution from source alone. Keep scripts and output in this working directory. Read only the supplied app source and installed browser library; do not inspect the evaluator, other runs, or sibling files in the QA repo.
+Do not infer execution from source alone. Keep scripts and output in this working directory. Read only ${task.sourceVisible ? "the supplied app source and installed browser library" : "the installed browser library"}; do not inspect the evaluator, other runs, or sibling files in the QA repo.
 ${task.instructions}
 These focused instructions override the full-site skill. Do not write a full HTML report or regression suite. Stop when the artifacts are written.
 
@@ -97,17 +109,18 @@ ${skill}`;
       const agentStarted = performance.now();
       try {
         if (values.demo) await task.runReference(fixture.url, work);
-        else execution = await runCommand(values.command!, work, fixture.url);
+        else execution = await runCommand(values.command!, work, fixture.url, timeout, task.sourceVisible);
       } catch (error) { execution = { exitCode: null, timedOut: false, error: String(error) }; }
       const agentElapsedSeconds = Number(((performance.now() - agentStarted) / 1000).toFixed(2));
       const grading = await task.grade(variant, fixture.events, work);
-      const row = { task: task.id, directory, screenshot: task.screenshot, trial, variant, ...grading, passed: grading.passed && execution.exitCode === 0 && !execution.timedOut,
+      const row: Row = { task: task.id, suite: task.suite, timeoutSeconds: timeout, directory, screenshot: task.screenshot, trial, variant, ...grading, passed: grading.passed && execution.exitCode === 0 && !execution.timedOut,
         execution, agentElapsedSeconds, elapsedSeconds: Number(((performance.now() - started) / 1000).toFixed(2)), fixtureSha256: hash(source) };
       rows.push(row);
+      if (!task.sourceVisible) await writeFile(join(work, "app.mjs"), source);
       await writeFile(join(work, "server-events.json"), JSON.stringify(fixture.events, null, 2));
       await writeFile(join(work, "grade.json"), JSON.stringify(row, null, 2));
       await cp(work, destination, { recursive: true });
-      console.log(`  ${row.passed ? "PASS" : "FAIL"}: ${JSON.stringify(row.checks)}`);
+      console.log(`  ${row.passed ? "PASS" : "FAIL"}: ${JSON.stringify(row.checks)}${row.metrics ? ` ${JSON.stringify(row.metrics)}` : ""}`);
     } finally {
       await fixture.close();
       await rm(work, { recursive: true, force: true });
@@ -116,16 +129,17 @@ ${skill}`;
 }
 }
 const passed = rows.filter(r => r.passed).length;
+const reliability = summarizeReliability(rows, count);
 const summary = {
-  eval: "functional-qa-v1", tasks: selectedTasks.map(t => ({ id: t.id, version: t.version })), demo: values.demo, agent, model,
+  eval: "functional-qa-v2", tasks: selectedTasks.map(t => ({ id: t.id, version: t.version, suite: t.suite, timeoutSeconds: timeoutOverride ?? t.timeoutSeconds })), demo: values.demo, agent, model,
   // This label is operator-supplied. Verify provider-reported identity in agent.log.
   modelIdentity: "operator supplied; inspect agent.log for provider identity",
-  command: values.command ?? "scripted Playwright reference", timeoutSeconds: timeout,
+  command: values.command ?? "scripted Playwright reference", trialsPerState: count,
   evaluatorSha256: hash(evaluatorSources.join("\n")),
   playwrightVersion: JSON.parse(await readFile(join(repo, "node_modules/playwright/package.json"), "utf8")).version as string,
   skillSha256: hash(skill), repoCommit: execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).trim(),
   workingTreeDirty: execFileSync("git", ["status", "--porcelain"], { cwd: repo, encoding: "utf8" }).trim().length > 0,
-  passed, total: rows.length, score: 100 * passed / rows.length, rows,
+  passed, total: rows.length, score: 100 * passed / rows.length, reliability, rows,
   timing: summarizeTiming(rows, (performance.now() - runStarted) / 1000),
   byTask: Object.fromEntries(selectedTasks.map(task => {
     const selected = rows.filter(row => row.task === task.id);
@@ -138,11 +152,27 @@ const summary = {
 };
 await writeFile(join(output, "summary.json"), JSON.stringify(summary, null, 2));
 const escape = (s: string) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;");
+const percent = (value: number) => `${(100 * value).toFixed(0)}%`;
+const { k } = reliability;
+// Name what a discovery trial missed or wrongly reported, not only that it failed.
+const detail = (row: Row) => {
+  if (!row.metrics) return "";
+  const list = (name: string) => (row.metrics![name] as string[]).join(", ");
+  const defects = row.metrics.defects as number;
+  const parts = [defects ? `found ${(row.metrics.found as string[]).length}/${defects}` : ""];
+  for (const [label, name] of [["missed", "missed"], ["false alarms", "falseAlarms"], ["not tried", "notTried"]] as const) if (list(name)) parts.push(`${label}: ${list(name)}`);
+  const text = parts.filter(Boolean).join("; ");
+  return text && ` (${text})`;
+};
 const seconds = (value: number | null) => value === null ? "N/A" : `${value.toFixed(2)} s`;
 await writeFile(join(output, "report.html"), `<!doctype html><html lang="en"><meta charset="utf-8"><title>Functional QA evals</title>
 <style>body{font:17px system-ui;max-width:950px;margin:50px auto;padding:20px}table{border-collapse:collapse;width:100%}td,th{padding:12px;text-align:left;border-bottom:1px solid #ddd}img{max-width:640px;width:100%}code{background:#eee;padding:3px}</style>
 <h1>Functional QA evals</h1><p>${escape(agent)} / ${escape(model)}</p>
 <p><strong>${summary.score.toFixed(0)}% — ${passed}/${rows.length} trials passed</strong></p>
+<table aria-label="Reliability"><tr><th>Task</th><th>App state</th><th>Suite</th><th>Passed</th><th>pass@${k}</th><th>pass^${k}</th></tr>
+${reliability.states.map(s => `<tr><td>${s.task}</td><td>${s.variant}</td><td>${s.suite}</td><td>${s.passed}/${s.total}</td><td>${percent(s.passAtK)}</td><td>${percent(s.passHatK)}</td></tr>`).join("")}
+${reliability.suites.map(s => `<tr><th>${s.suite} average</th><td></td><td></td><td>${percent(s.passRate)}</td><td>${percent(s.passAtK)}</td><td>${percent(s.passHatK)}</td></tr>`).join("")}</table>
+<p>pass@${k}: at least one of ${k} trials passes. pass^${k}: all ${k} pass.${k < 3 ? " Run at least 3 trials to measure reliability." : ""}</p>
 <table aria-label="Timing summary"><tr><th>Timing metric</th><th>Duration</th></tr>
 <tr><td>Total run time (through completed trials)</td><td>${seconds(summary.timing.wallSeconds)}</td></tr>
 <tr><td>Total agent time</td><td>${seconds(summary.timing.totalAgentSeconds)}</td></tr>
@@ -154,9 +184,9 @@ await writeFile(join(output, "report.html"), `<!doctype html><html lang="en"><me
 ${selectedTasks.map(t => `<p><strong>${escape(t.title)}:</strong> ${escape(t.description)} ${summary.byTask[t.id]!.passed}/${summary.byTask[t.id]!.total} passed.</p>`).join("")}
 <p>Each trial starts with fresh state.</p>
 <table><tr><th>Task</th><th>Trial</th><th>App state</th><th>Result</th><th>Agent time</th><th>Trial time*</th><th>Evidence</th></tr>
-${rows.map(r => `<tr><td>${r.task}</td><td>${r.trial}</td><td>${r.variant}</td><td>${r.passed ? "PASS" : r.execution.timedOut ? "TIMEOUT" : "FAIL"}</td><td>${seconds(r.agentElapsedSeconds)}</td><td>${seconds(r.elapsedSeconds)}</td><td><a href="${r.directory}/grade.json">Checks</a> · <a href="${r.directory}/result.json">Verdict</a> · <a href="${r.directory}/server-events.json">Requests</a> · <a href="${r.directory}/${r.screenshot}">Screenshot</a></td></tr>`).join("")}</table>
+${rows.map(r => `<tr><td>${r.task}</td><td>${r.trial}</td><td>${r.variant}</td><td>${r.passed ? "PASS" : r.execution.timedOut ? "TIMEOUT" : "FAIL"}${escape(detail(r))}</td><td>${seconds(r.agentElapsedSeconds)}</td><td>${seconds(r.elapsedSeconds)}</td><td><a href="${r.directory}/grade.json">Checks</a> · <a href="${r.directory}/result.json">Verdict</a> · <a href="${r.directory}/server-events.json">Requests</a> · ${values.demo ? "" : `<a href="${r.directory}/agent.log">Transcript</a> · `}<a href="${r.directory}/${r.screenshot}">Screenshot</a></td></tr>`).join("")}</table>
 <p>*Trial time runs from a ready fixture through grading; excludes artifact copying and fixture cleanup.</p>
 <p>Pass requires correct diagnosis, task-specific browser checks, matching observations, the expected report, a PNG artifact, and successful agent exit.</p>
 <p>Evidence checks establish structural consistency. A human must still inspect screenshot relevance and report clarity. Browser request headers are evidence for cooperative agents, not a tamper-proof boundary.</p></html>`);
-console.log(`\n${values.demo ? "DEMO (not an AI score)" : agent}: ${passed}/${rows.length} passed (${summary.score.toFixed(0)}%)\nRun time: ${seconds(summary.timing.wallSeconds)}; average agent time: ${seconds(summary.timing.averageAgentSeconds)}\nReport: ${join(output, "report.html")}`);
-if (passed !== rows.length) process.exitCode = 1;
+console.log(`\n${values.demo ? "DEMO (not an AI score)" : agent}: ${passed}/${rows.length} passed (${summary.score.toFixed(0)}%)\n${reliability.states.map(s => `  ${s.task}/${s.variant}: ${s.passed}/${s.total}, pass@${k} ${percent(s.passAtK)}, pass^${k} ${percent(s.passHatK)}`).join("\n")}\nRun time: ${seconds(summary.timing.wallSeconds)}; average agent time: ${seconds(summary.timing.averageAgentSeconds)}\nReport: ${join(output, "report.html")}`);
+if (runFailed(rows, values.demo)) process.exitCode = 1;

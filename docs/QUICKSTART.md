@@ -211,7 +211,7 @@ Use the API results to see which inventoried routes had a direct integration che
 
 ## Comparing full-site runs
 
-Use [EVALS.md](EVALS.md) or [HARBOR.md](HARBOR.md) for a scored comparison against known broken/fixed behavior. The launcher below collects full-site QA reports for manual comparison; it does not grade them against known answers.
+Use [EVALS.md](EVALS.md) or [HARBOR.md](HARBOR.md) for a scored comparison against known broken/fixed behavior. The launcher below collects full-site QA reports for manual comparison; it does not grade them against known answers. For Conduit, [score the output against its known bugs](EVALS.md#score-a-full-qa-pass-on-conduit).
 
 For a run across several agents, `scripts/run-agent.sh` does what step 3 does by
 hand, plus a per-agent sandbox (see [SANDBOX-MACOS.md](SANDBOX-MACOS.md)).

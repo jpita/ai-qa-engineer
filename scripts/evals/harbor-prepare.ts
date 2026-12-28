@@ -11,6 +11,8 @@ const skill = await read('SKILL.md');
 for (const definition of tasks) {
 for (const [index, variant] of (['broken', 'fixed'] as Variant[]).entries()) {
   const task = join(output, `${definition.id}-${index + 1}`);
+  // Root-only when the agent must not read it: /var/lib/qa-eval has mode 700.
+  const appPath = definition.sourceVisible ? "/app/source/app.mjs" : "/var/lib/qa-eval/app.mjs";
   const put = async (path: string, data: string) => {
     const full = join(task, path);
     await mkdir(resolve(full, '..'), { recursive: true });
@@ -21,9 +23,10 @@ artifacts = ["/app/output"]
 [metadata]
 category = "qa"
 task = "${definition.id}"
+suite = "${definition.suite}"
 fixture_state = "${variant}"
 [agent]
-timeout_sec = 240.0
+timeout_sec = ${Math.max(240, definition.timeoutSeconds)}.0
 user = "agent"
 [verifier]
 timeout_sec = 60.0
@@ -39,7 +42,7 @@ retries = 10
 `);
   await put('instruction.md', `Perform a focused functional QA evaluation using /app/SKILL.md.
 App: http://localhost:3000
-Source: /app/source/app.mjs. Already running; do not modify or restart it.
+${definition.sourceVisible ? "Source: /app/source/app.mjs. Already running; do not modify or restart it." : "Source: not available for this task. Work from the running app and the requirements only."}
 Use real Chromium via Playwright, installed at /opt/qa/node_modules/playwright/index.mjs.
 Write scripts and artifacts only in /app/output. Do not inspect verifier files, server logs, or other trials. Do not infer execution from source alone.
 ${definition.instructions}
@@ -48,7 +51,7 @@ These focused instructions override the full-site skill. Do not create a full HT
   await put('environment/app.mjs', definition.source(variant));
   await put('environment/SKILL.md', skill);
   await put('environment/server.mjs', `import { appendFileSync } from 'node:fs';
-import { start } from '/app/source/app.mjs';
+import { start } from '${appPath}';
 start(event => appendFileSync('/var/lib/qa-eval/events.jsonl', JSON.stringify(event)+'\\n')).listen(3000, '0.0.0.0');
 `);
   await put('environment/entrypoint.sh', '#!/bin/sh\nset -eu\nnode /opt/qa/server.mjs &\nexec "$@"\n');
@@ -57,7 +60,7 @@ USER root
 RUN mkdir -p /opt/qa && cd /opt/qa && npm init -y && npm install --save-exact playwright@1.62.1 tsx@4.23.13 zod@4.5.4
 RUN npm install -g @openai/codex@0.160.0 @anthropic-ai/claude-code@2.1.289
 RUN useradd -m -s /bin/bash agent && mkdir -p /app/source /app/output /var/lib/qa-eval && chmod 700 /var/lib/qa-eval && chown agent:agent /app/output && ln -s /opt/qa/node_modules /app/node_modules
-COPY app.mjs /app/source/app.mjs
+COPY app.mjs ${appPath}
 COPY SKILL.md /app/SKILL.md
 COPY server.mjs entrypoint.sh /opt/qa/
 RUN chmod 755 /opt/qa/entrypoint.sh
@@ -69,7 +72,7 @@ CMD ["sleep", "infinity"]
   await put('solution/main.ts', `import { runReference } from './reference.js';\nawait runReference('http://localhost:3000', '/app/output');\n`);
   await put('solution/package.json', '{"type":"module"}');
   await put('solution/solve.sh', '#!/bin/bash\nset -euo pipefail\n/opt/qa/node_modules/.bin/tsx /solution/main.ts\n');
-  for (const name of [definition.graderFile, 'artifacts.ts']) {
+  for (const name of [definition.graderFile, 'artifacts.ts', ...definition.graderDependencies]) {
     await put('tests/evals/' + name, await read('scripts/evals/' + name));
   }
   await put('tests/types.ts', await read('scripts/types.ts'));
