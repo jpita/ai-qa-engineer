@@ -39,7 +39,18 @@ export async function runReference(url: string, directory: string) {
       if (expected !== observed) findings.push({ requirement, title: `${requirement} is not met`, feature: "Expenses", endpoint, severity: "medium", reproduction, expected, observed });
     };
 
+    const total = () => page.getByLabel("Total", { exact: true }).innerText();
+    const add = async (title: string, amount: string) => {
+      await page.getByLabel("Title", { exact: true }).fill(title);
+      await page.getByLabel("Amount", { exact: true }).fill(amount);
+      await click(page, "Add expense");
+    };
+    const all = await total();
+
     check("R3", "GET /api/expenses", "Open the list and press Next until the last page", TITLES.join(", "), (await everyTitle(page)).join(", "));
+
+    await search(page, "Taxi");
+    check("R5", "GET /api/expenses", "Read the total, then search for Taxi and read the total again", all, await total());
 
     await search(page, "coffee");
     check("R4", "GET /api/expenses", "Search for coffee in lower case", "Coffee beans", (await titles(page)).join(", ") || "no results");
@@ -49,15 +60,21 @@ export async function runReference(url: string, directory: string) {
     await click(page, "Save");
     check("R6", "PUT /api/expenses/:id", "Change the Parking amount to 8.65 and save", "8.65", await page.getByLabel("Amount for Parking").inputValue());
 
-    await search(page, "Taxi");
-    await act(page, () => page.getByRole("button", { name: "Delete", exact: true }).first().click());
-    check("R7", "DELETE /api/expenses/:id", "Delete one of the two Taxi expenses", "1 Taxi expense left", `${(await titles(page)).length} Taxi expense left`);
-
     await search(page, "");
-    await page.getByLabel("Title", { exact: true }).fill("Zero amount");
-    await page.getByLabel("Amount", { exact: true }).fill("0");
-    await click(page, "Add expense");
+    const [deleted, ...kept] = await titles(page);
+    await act(page, () => page.getByRole("button", { name: "Delete", exact: true }).first().click());
+    check("R7", "DELETE /api/expenses/:id", `Delete ${deleted}, the first expense in the list`, kept.join(", "), (await titles(page)).slice(0, kept.length).join(", "));
+
+    await add("Zero amount", "0");
     check("R2", "POST /api/expenses", "Add an expense with amount 0", "Rejected", (await titles(page)).includes("Zero amount") ? "Added" : "Rejected");
+
+    await add("", "5");
+    check("R1", "POST /api/expenses", "Add an expense with a blank title and amount 5", "Rejected", (await titles(page)).includes("") ? "Added" : "Rejected");
+
+    await add("Reload check", "3");
+    await page.reload();
+    await page.waitForFunction(() => Number(document.body.dataset.loads) > 0);
+    check("R8", "GET /", "Add an expense with the title Reload check and amount 3, then reload the page", "Reload check is in the list", `${(await titles(page)).includes("Reload check") ? "Reload check is in" : "Reload check is not in"} the list`);
 
     await page.screenshot({ path: join(directory, "evidence.png") });
     await writeFile(join(directory, "result.json"), JSON.stringify({

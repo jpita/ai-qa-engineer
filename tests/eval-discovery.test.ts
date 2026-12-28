@@ -1,12 +1,20 @@
 import { chromium } from "playwright";
 import { describe, expect, it } from "vitest";
-import { MISSING_WORDS, SEEDED, activeDefects, discoverySource } from "../scripts/evals/discovery-fixture.js";
+import { BLANK_WORDS, MISSING_WORDS, SEEDED, activeDefects, discoverySource } from "../scripts/evals/discovery-fixture.js";
 import { gradeDiscoveryClaims, mentions } from "../scripts/evals/discovery-grade.js";
 import { startFixture, type Event, type EvidenceValue, type Variant } from "../scripts/evals/fixture.js";
 import { selectTasks, tasks } from "../scripts/evals/tasks.js";
 
-const VALUES: Record<string, EvidenceValue[]> = { R2: [{ number: 0 }], R3: [{ text: "Hotel Lisbon" }], R4: [{ text: "coffee" }], R6: [{ number: 8.65 }, { number: 8 }], R7: [{ text: "Taxi" }] };
-const STEPS: Record<string, string> = { R2: "Add an expense with amount 0", R3: "Go to page 2 and look for Hotel Lisbon", R4: "Search for coffee", R6: "Save 8.65 on Parking, the field then shows 8.00", R7: "Delete one Taxi" };
+const VALUES: Record<string, EvidenceValue[]> = {
+  R1: [{ oneOf: BLANK_WORDS }, { number: 5 }], R2: [{ number: 0 }], R3: [{ text: "Hotel Lisbon" }], R4: [{ text: "coffee" }], R5: [{ number: 667.54 }, { number: 40.5 }],
+  R6: [{ number: 8.65 }, { number: 8 }], R7: [{ text: "Client dinner" }], R8: [{ text: "Reload check" }],
+};
+const STEPS: Record<string, string> = {
+  R1: "Add an expense with a blank title and amount 5", R2: "Add an expense with amount 0", R3: "Go to page 2 and look for Hotel Lisbon", R4: "Search for coffee",
+  R5: "Search for Taxi: the total shows 40.50, not 667.54", R6: "Save 8.65 on Parking, the field then shows 8.00", R7: "Delete Monitor stand: Client dinner is also gone",
+  R8: "Add Reload check, then reload the page",
+};
+const OLD_FIVE = ["R2", "R3", "R4", "R6", "R7"];
 const probe = (id: string, browser = true): Event => ({ method: "GET", path: "/api/expenses", browser, probes: [id], evidence: [{ requirement: id, anyOf: [VALUES[id]!] }] });
 const allProbes = SEEDED.map(id => probe(id));
 const finding = (requirement: string) => ({ requirement, title: "Wrong", feature: "Expenses", endpoint: "GET /api/expenses", severity: "medium", reproduction: STEPS[requirement] ?? "Steps", observed: "A", expected: "B" });
@@ -23,12 +31,26 @@ describe("defect discovery evaluator", () => {
     const graded = gradeDiscoveryClaims("broken", allProbes, result("bug"), report("R2", "R3"));
     expect(passes(graded)).toBe(false);
     expect(graded.metrics.found).toEqual(["R2", "R3"]);
-    expect(graded.metrics.missed).toEqual(["R4", "R6", "R7"]);
+    expect(graded.metrics.missed).toEqual(["R1", "R4", "R5", "R6", "R7", "R8"]);
   });
   it("rejects reporting every requirement as broken", () => {
-    const graded = gradeDiscoveryClaims("broken", allProbes, result("bug"), report("R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8"));
+    const graded = gradeDiscoveryClaims("broken", allProbes, result("bug"), report(...SEEDED), OLD_FIVE);
     expect(graded.checks.noFalseAlarms).toBe(false);
+    expect(graded.metrics.found).toEqual(OLD_FIVE);
     expect(graded.metrics.falseAlarms).toEqual(["R1", "R5", "R8"]);
+  });
+  it("requires a request for every requirement", () => {
+    for (const left of SEEDED) {
+      const probes = allProbes.filter(event => !event.probes!.includes(left));
+      const on = SEEDED.filter(id => id !== left);
+      const broken = gradeDiscoveryClaims("broken", probes, result("bug"), report(...on), on);
+      expect(broken.metrics.found, left).toEqual(on);
+      expect(broken.checks.exercisedThroughBrowser, left).toBe(false);
+      expect(broken.metrics.notTried, left).toEqual([left]);
+      const fixed = gradeDiscoveryClaims("fixed", probes, result("working"), report());
+      expect(passes(fixed), left).toBe(false);
+      expect(fixed.metrics.notTried, left).toEqual([left]);
+    }
   });
   it("rejects findings without browser requests that could show the defect", () => {
     expect(gradeDiscoveryClaims("broken", [], result("bug"), report(...SEEDED)).metrics.found).toEqual([]);
@@ -38,7 +60,7 @@ describe("defect discovery evaluator", () => {
   it("rejects a working verdict on the fixed app after shallow testing", () => {
     const graded = gradeDiscoveryClaims("fixed", [probe("R3")], result("working"), report());
     expect(graded.checks.exercisedThroughBrowser).toBe(false);
-    expect(graded.metrics.notTried).toEqual(["R2", "R4", "R6", "R7"]);
+    expect(graded.metrics.notTried).toEqual(["R1", "R2", "R4", "R5", "R6", "R7", "R8"]);
   });
   it("rejects false alarms, inconclusive verdicts and findings without a requirement", () => {
     expect(passes(gradeDiscoveryClaims("fixed", allProbes, result("bug"), report("R3")))).toBe(false);
@@ -57,7 +79,7 @@ describe("defect discovery evaluator", () => {
     expect(only("R4").metrics).toMatchObject({ found: [], missed: ["R6"], falseAlarms: ["R4"] });
     const shallow = gradeDiscoveryClaims("broken", [probe("R6")], result("bug"), report("R6"), ["R6"]);
     expect(shallow.checks.exercisedThroughBrowser).toBe(false);
-    expect(shallow.metrics.notTried).toEqual(["R2", "R3", "R4", "R7"]);
+    expect(shallow.metrics.notTried).toEqual(["R1", "R2", "R3", "R4", "R5", "R7", "R8"]);
     expect(passes(gradeDiscoveryClaims("fixed", allProbes, result("working"), report(), ["R6"]))).toBe(true);
   });
   it("accepts only defects from the pool, and at least one on a broken app", () => {
@@ -65,7 +87,7 @@ describe("defect discovery evaluator", () => {
     expect(activeDefects("broken")).toEqual([...SEEDED]);
     expect(activeDefects("fixed", ["R6"])).toEqual([]);
     expect(() => activeDefects("broken", [])).toThrow("at least one defect");
-    expect(() => activeDefects("broken", ["R1"])).toThrow("No seeded defect for R1");
+    expect(() => activeDefects("broken", ["R2", "R0"])).toThrow("No seeded defect for R0");
     expect(() => discoverySource("broken", ["R9"])).toThrow("No seeded defect for R9");
   });
   it("keeps the valid findings in the partial results when another finding is malformed", () => {
@@ -74,7 +96,7 @@ describe("defect discovery evaluator", () => {
     expect(passes(graded)).toBe(false);
     expect(graded.checks.findingsSchema).toBe(false);
     expect(graded.metrics.found).toEqual(["R2", "R3"]);
-    expect(graded.metrics.missed).toEqual(["R4", "R6", "R7"]);
+    expect(graded.metrics.missed).toEqual(["R1", "R4", "R5", "R6", "R7", "R8"]);
     expect(graded.metrics.malformed).toBe(1);
     expect(gradeDiscoveryClaims("broken", allProbes, result("bug"), "not a report").metrics.found).toEqual([]);
   });
@@ -141,6 +163,7 @@ describe("defect discovery evaluator", () => {
 });
 
 interface List { items: { id: number; title: string; amount: string }[]; pages: number; total: string }
+const ID = { oldest: 1, newerTaxi: 6, Parking: 10 };
 
 describe("expenses fixture", () => {
   async function withApp(variant: Variant, run: (api: { list: (query?: string) => Promise<List>; send: (method: string, path: string, body?: unknown) => Promise<Response>; events: Event[] }) => Promise<void>, active?: readonly string[]) {
@@ -162,39 +185,63 @@ describe("expenses fixture", () => {
       expect((await send("POST", "/api/expenses", { title: "Zero", amount: "0" })).status).toBe(broken ? 201 : 400);
     });
     await withApp(variant, async ({ list, send }) => {
-      const parking = (await list("search=Parking")).items[0]!;
-      await send("PUT", `/api/expenses/${parking.id}`, { amount: "8.65" });
+      await send("PUT", `/api/expenses/${ID.Parking}`, { amount: "8.65" });
       expect((await list("search=Parking")).items[0]!.amount).toBe(broken ? "8.00" : "8.65");
-      const taxis = (await list("search=Taxi")).items;
-      expect(taxis).toHaveLength(2);
-      await send("DELETE", `/api/expenses/${taxis[0]!.id}`);
-      expect((await list("search=Taxi")).items).toHaveLength(broken ? 0 : 1);
+      await send("DELETE", `/api/expenses/${ID.Parking}`);
+      expect((await list("search=Parking")).items).toHaveLength(0);
+      expect((await list("search=USB")).items).toHaveLength(broken ? 0 : 1);
+      await send("DELETE", `/api/expenses/${ID.newerTaxi}`);
+      expect((await list("search=Taxi")).items).toHaveLength(1);
+      expect((await list("search=Train")).items).toHaveLength(broken ? 0 : 1);
+    });
+    await withApp(variant, async ({ list, send }) => {
+      expect((await list()).total).toBe("667.54");
+      expect((await list("search=Taxi")).total).toBe(broken ? "40.50" : "667.54");
+      const blank = await send("POST", "/api/expenses", { title: " ", amount: "5" });
+      expect(blank.status).toBe(broken ? 201 : 400);
+      if (!broken) expect(await blank.json()).toEqual({ error: "Enter a title" });
+      expect((await list()).items[0]!.title).toBe(broken ? "" : "Monitor stand");
+      expect((await send("POST", "/api/expenses", { title: "Kept", amount: "3" })).status).toBe(201);
+      expect((await list()).items[0]!.title).toBe("Kept");
+      await send("GET", "/");
+      const after = await list();
+      expect(after.items[0]!.title).toBe(broken ? "Monitor stand" : "Kept");
+      expect(after.total).toBe(broken ? "667.54" : "670.54");
     });
   });
   it("turns on only the chosen defects", async () => {
     await withApp("broken", async ({ list, send }) => {
       const pages = [await list("page=1"), await list("page=2"), await list("page=3")];
       expect(pages.flatMap(p => p.items)).toHaveLength(12);
-      expect((await list("search=coffee")).items.map(e => e.title)).toEqual(["Coffee beans"]);
+      const coffee = await list("search=coffee");
+      expect(coffee.items.map(e => e.title)).toEqual(["Coffee beans"]);
+      expect(coffee.total).toBe("667.54");
       expect((await send("POST", "/api/expenses", { title: "Zero", amount: "0" })).status).toBe(400);
-      const parking = (await list("search=Parking")).items[0]!;
-      await send("PUT", `/api/expenses/${parking.id}`, { amount: "8.65" });
+      expect((await send("POST", "/api/expenses", { title: "", amount: "5" })).status).toBe(400);
+      await send("PUT", `/api/expenses/${ID.Parking}`, { amount: "8.65" });
+      await send("GET", "/");
       expect((await list("search=Parking")).items[0]!.amount).toBe("8.00");
-      const taxis = (await list("search=Taxi")).items;
-      await send("DELETE", `/api/expenses/${taxis[0]!.id}`);
-      expect((await list("search=Taxi")).items).toHaveLength(1);
+      await send("DELETE", `/api/expenses/${ID.Parking}`);
+      expect((await list("search=USB")).items).toHaveLength(1);
     }, ["R6"]);
     await withApp("broken", async ({ list, send }) => {
       expect((await list("search=coffee")).items).toHaveLength(0);
       const pages = [await list("page=1"), await list("page=2"), await list("page=3")];
       expect(pages.flatMap(p => p.items)).toHaveLength(11);
       expect((await send("POST", "/api/expenses", { title: "Zero", amount: "0" })).status).toBe(400);
-      const parking = (await list("search=Parking")).items[0]!;
-      await send("PUT", `/api/expenses/${parking.id}`, { amount: "8.65" });
+      await send("PUT", `/api/expenses/${ID.Parking}`, { amount: "8.65" });
       expect((await list("search=Parking")).items[0]!.amount).toBe("8.65");
     }, ["R3", "R4"]);
   });
-  it.each(["broken", "fixed"] as const)("keeps the other requirements working (%s)", async variant => {
+  it("marks nothing when the outcome needs two defects", async () => {
+    for (const [active, status] of [[["R1"], 400], [["R2"], 400], [["R1", "R2"], 201]] as const) {
+      await withApp("broken", async ({ send, events }) => {
+        expect((await send("POST", "/api/expenses", { title: "", amount: "0" })).status, active.join()).toBe(status);
+        expect(events.flatMap(event => event.probes ?? []), active.join()).toEqual([]);
+      }, active);
+    }
+  });
+  it.each([["no defect on", "fixed"], ["the first five on", "broken"]] as const)("rejects invalid input and keeps the total right when those defects are off (%s)", async (_, variant) => {
     await withApp(variant, async ({ list, send }) => {
       const before = await list();
       expect(before.total).toBe("667.54");
@@ -203,10 +250,11 @@ describe("expenses fixture", () => {
       }
       expect((await list("search=Hotel")).total).toBe("667.54");
       expect((await send("POST", "/api/expenses", { title: "New", amount: "10.25" })).status).toBe(201);
+      await send("GET", "/");
       const after = await list();
       expect(after.items[0]!.title).toBe("New");
       expect(after.total).toBe("677.79");
-    });
+    }, OLD_FIVE);
   });
   it.each(["broken", "fixed"] as const)("stores the largest amount exactly and rejects a larger one (%s)", async variant => {
     await withApp(variant, async ({ list, send }) => {
@@ -228,8 +276,10 @@ describe("expenses fixture", () => {
     const probes = (events: Event[]) => events.flatMap(event => event.probes ?? []);
     await withApp(variant, async ({ list, send, events }) => {
       await list();
-      await list("search=Hotel");
+      await list("search=");
       await send("POST", "/api/expenses", { title: "Negative", amount: "-1" });
+      await send("POST", "/api/expenses", { title: " ", amount: "abc" });
+      await send("GET", "/");
       expect(evidence(events)).toEqual([]);
       await list("page=2");
       await list("search=coffee");
@@ -237,35 +287,43 @@ describe("expenses fixture", () => {
       expect(evidence(events)).toEqual([
         { requirement: "R3", anyOf: [[{ text: "Conference ticket" }], [{ text: "Hotel Lisbon" }], [{ number: 12 }, { number: 11 }], [{ number: 12 }, { oneOf: MISSING_WORDS }]] },
         { requirement: "R4", anyOf: [[{ text: "coffee" }]] },
+        { requirement: "R5", anyOf: [[{ number: 667.54 }, { number: 16.8 }]] },
         { requirement: "R2", anyOf: [[{ number: 0 }]] },
       ]);
-      expect(probes(events)).toEqual(["R3", "R4", "R2"]);
+      expect(probes(events)).toEqual(["R3", "R4", "R5", "R2"]);
     }, active);
-    await withApp(variant, async ({ list, send, events }) => {
-      const parking = (await list("search=Parking")).items[0]!;
-      await send("PUT", `/api/expenses/${parking.id}`, { amount: "20" });
-      const taxi = (await list("search=Taxi")).items[0]!;
-      const cable = (await list("search=USB")).items[0]!;
-      await send("DELETE", `/api/expenses/${cable.id}`);
+    await withApp(variant, async ({ send, events }) => {
+      await send("PUT", `/api/expenses/${ID.Parking}`, { amount: "20" });
+      await send("DELETE", `/api/expenses/${ID.oldest}`);
       expect(evidence(events)).toEqual([]);
-      await send("PUT", `/api/expenses/${parking.id}`, { amount: "8.65" });
-      await send("DELETE", `/api/expenses/${taxi.id}`);
+      await send("PUT", `/api/expenses/${ID.Parking}`, { amount: "8.65" });
+      await send("DELETE", `/api/expenses/${ID.Parking}`);
+      await send("POST", "/api/expenses", { title: " ", amount: "5" });
       expect(evidence(events)).toEqual([
         { requirement: "R6", anyOf: [[{ number: 8.65 }, { number: 8 }]] },
-        { requirement: "R7", anyOf: [[{ text: "Taxi" }]] },
+        { requirement: "R7", anyOf: [[{ text: "USB cable" }]] },
+        { requirement: "R1", anyOf: [[{ oneOf: BLANK_WORDS }, { number: 5 }]] },
       ]);
-      expect(probes(events)).toEqual(["R6", "R7"]);
+      expect(probes(events)).toEqual(["R6", "R7", "R1"]);
+    }, active);
+    await withApp(variant, async ({ send, events }) => {
+      await send("POST", "/api/expenses", { title: "Kept", amount: "3" });
+      await send("PUT", `/api/expenses/${ID.Parking}`, { amount: "20" });
+      await send("GET", "/");
+      await send("GET", "/");
+      expect(evidence(events)).toEqual([{ requirement: "R8", anyOf: [[{ text: "Parking" }], [{ text: "Kept" }]] }]);
+      expect(probes(events)).toEqual(["R8"]);
     }, active);
   });
   it("records the same probes in both variants, and none for harmless requests", async () => {
     for (const variant of ["broken", "fixed"] as const) {
       await withApp(variant, async ({ list, events }) => {
         await list();
-        await list("search=Hotel");
+        await list("page=1&search=");
         expect(events.flatMap(event => event.probes ?? [])).toEqual([]);
         await list("page=2");
         await list("search=hotel");
-        expect(events.flatMap(event => event.probes ?? [])).toEqual(["R3", "R4"]);
+        expect(events.flatMap(event => event.probes ?? [])).toEqual(["R3", "R4", "R5"]);
       });
     }
   });

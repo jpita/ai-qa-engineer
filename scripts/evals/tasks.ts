@@ -42,7 +42,7 @@ Required artifacts:
   },
   {
     id: "discovery", version: "expenses-discovery-v1", title: "Find the defects in an expenses app", suite: "capability", timeoutSeconds: 600, sourceVisible: false,
-    description: "Broken: five of the eight requirements are not met. Fixed: all eight are met. The agent gets the URL and the requirements, not the source.",
+    description: "Broken: one or more of the eight requirements are not met. Fixed: all eight are met. The agent gets the URL and the requirements, not the source.",
     source: discoverySource, grade: gradeDiscovery, runReference: runDiscoveryReference,
     screenshot: "evidence.png", referenceFile: "discovery-reference.ts", graderFile: "discovery-grade.ts", graderExport: "gradeDiscovery", graderDependencies: ["discovery-fixture.ts"],
     instructions: `Test the whole app against these requirements:

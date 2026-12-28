@@ -1,9 +1,11 @@
 import type { Variant } from "./fixture.js";
 
-// Requirements with a seeded defect in the broken app. The others always work,
-// so claiming them is a false alarm.
-export const SEEDED = ["R2", "R3", "R4", "R6", "R7"] as const;
+// Every requirement has one seeded defect. A broken app has some of them on,
+// and claiming a requirement whose defect is off is a false alarm.
+export const SEEDED = ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8"] as const;
 
+// With the amount used, one of these says that the title was left out.
+export const BLANK_WORDS = ["blank", "empty", "no title", "without a title", "without title", "missing title", "title missing", "whitespace", "spaces", '""', "''"];
 // With the count of all expenses, one of these says that an expense cannot be reached.
 export const MISSING_WORDS = ["missing", "unreachable", "skipped", "skips", "never", "not shown", "not reachable", "not displayed", "not listed", "omitted", "hidden", "lost"];
 
@@ -78,9 +80,13 @@ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const number=value=>({number:value});
 const text=value=>({text:value});
 const gone=${JSON.stringify({ oneOf: MISSING_WORDS })};
+const untitled=${JSON.stringify({ oneOf: BLANK_WORDS })};
+const copy=e=>({...e});
+const sum=list=>list.reduce((total,e)=>total+e.cents,0);
 export function start(record=()=>{}) {
  let id=0;
  let expenses=seed.map(([title,amount])=>({id:++id,title,cents:cents(amount)}));
+ let loaded=expenses.map(copy);
  return createServer(async (req,res)=>{
   const url=new URL(req.url,'http://localhost');
   const path=url.pathname;
@@ -94,26 +100,37 @@ export function start(record=()=>{}) {
   const pick=(requirement,right,wrong,anyOf)=>{if(!same(right,wrong)){probes.push(requirement);evidence.push({requirement,anyOf:anyOf()})}return on.has(requirement)?wrong:right};
   const read=async()=>{let raw='';for await(const chunk of req)raw+=chunk;try{const body=JSON.parse(raw);return body&&typeof body==='object'?body:{}}catch{return {}}};
   const show=e=>({id:e.id,title:e.title,amount:(e.cents/100).toFixed(2)});
-  if(req.method==='GET'&&path==='/'){log();return send(200,html,'text/html')}
+  if(req.method==='GET'&&path==='/'){
+   const changed=[...expenses.filter(e=>!loaded.some(old=>same(old,e))),...loaded.filter(old=>!expenses.some(e=>e.id===old.id))];
+   expenses=pick('R8',expenses,loaded,()=>[...new Set(changed.map(e=>e.title))].map(title=>[text(title)]));
+   loaded=expenses.map(copy);
+   log();
+   return send(200,html,'text/html');
+  }
   if(req.method==='GET'&&path==='/api/expenses'){
    const search=url.searchParams.get('search')??'';
    const newest=[...expenses].reverse();
-   const found=pick('R4',newest.filter(e=>e.title.toLowerCase().includes(search.toLowerCase())),newest.filter(e=>e.title.includes(search)),()=>[[text(search)]]);
+   const matches=newest.filter(e=>e.title.toLowerCase().includes(search.toLowerCase()));
+   const found=pick('R4',matches,newest.filter(e=>e.title.includes(search)),()=>[[text(search)]]);
    const pages=Math.max(1,Math.ceil(found.length/5));
    const page=Math.min(pages,Math.max(1,Number.parseInt(url.searchParams.get('page')??'1')||1));
    const first=(page-1)*5;
    const right=found.slice(first,first+5),wrong=found.slice(page>1?first+1:first,first+(page>1?6:5));
    const moved=[...right.filter(e=>!wrong.includes(e)),...wrong.filter(e=>!right.includes(e))];
    const items=pick('R3',right,wrong,()=>[...moved.map(e=>[text(e.title)]),[number(found.length),number(found.length-1)],[number(found.length),gone]]);
+   const total=pick('R5',sum(expenses),sum(matches),()=>[[number(sum(expenses)/100),number(sum(matches)/100)]]);
    log();
-   return json(200,{items:items.map(show),page,pages,total:(expenses.reduce((sum,e)=>sum+e.cents,0)/100).toFixed(2)});
+   return json(200,{items:items.map(show),page,pages,total:(total/100).toFixed(2)});
   }
   if(req.method==='POST'&&path==='/api/expenses'){
    const body=await read();
    const title=String(body.title??'').trim();
    const amount=cents(body.amount??'');
-   if(!title){log();return json(400,{error:'Enter a title'})}
-   const accepted=pick('R2',amount>0,amount>=0,()=>[[number(0)]]);
+   // A request marks a defect only when that defect alone changes the outcome,
+   // so a blank title with an amount of 0 or an invalid amount marks nothing.
+   const named=!!title||(amount>0?pick('R1',false,true,()=>[[untitled,number(amount/100)]]):on.has('R1'));
+   if(!named){log();return json(400,{error:'Enter a title'})}
+   const accepted=amount>0||(amount===0&&(title?pick('R2',false,true,()=>[[number(0)]]):on.has('R2')));
    log();
    if(!accepted)return json(400,{error:invalid});
    expenses.push({id:++id,title,cents:amount});
@@ -129,7 +146,8 @@ export function start(record=()=>{}) {
    return json(200,show(target));
   }
   if(target&&req.method==='DELETE'){
-   expenses=pick('R7',expenses.filter(e=>e!==target),expenses.filter(e=>e.title!==target.title),()=>[[text(target.title)]]);
+   const older=expenses[expenses.indexOf(target)-1];
+   expenses=pick('R7',expenses.filter(e=>e!==target),expenses.filter(e=>e!==target&&e!==older),()=>[[text(older.title)]]);
    log();
    return json(200,{ok:true});
   }
