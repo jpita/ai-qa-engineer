@@ -49,7 +49,7 @@ export function mentions(text: string, value: EvidenceValue): boolean {
 export function gradeDiscoveryClaims(variant: Variant, events: Event[], raw: unknown, findings: unknown, active: readonly string[] = SEEDED) {
   const result = DiscoveryResultSchema.safeParse(raw);
   const report = DiscoveryFindingsSchema.safeParse(findings);
-  const seeded: readonly string[] = SEEDED;
+  const pool: readonly string[] = SEEDED;
   const defects = activeDefects(variant, active);
   const probed = new Set(events.filter(event => event.browser).flatMap(event => event.probes ?? []));
   const listed = AnyFindingsSchema.safeParse(findings);
@@ -73,14 +73,14 @@ export function gradeDiscoveryClaims(variant: Variant, events: Event[], raw: unk
   const checks = {
     resultSchema: result.success, findingsSchema: report.success,
     diagnosis: result.success && result.data.verdict === (variant === "broken" ? "bug" : "working"),
-    exercisedThroughBrowser: seeded.every(id => probed.has(id)),
+    exercisedThroughBrowser: pool.every(id => probed.has(id)),
     foundEveryDefect: report.success && found.length === defects.length,
     noFalseAlarms: report.success && !falseAlarms.length,
     noUnsupportedClaims: report.success && !unsupported.length,
     citedEveryClaim: report.success && !notCited.length,
   };
-  const metrics = { defects: defects.length, found, missed: defects.filter(id => !found.includes(id)), falseAlarms, unsupported, notCited, malformed,
-    notTried: seeded.filter(id => !probed.has(id)) };
+  const metrics = { defects: defects.length, seeded: defects, found, missed: defects.filter(id => !found.includes(id)), falseAlarms, unsupported, notCited, malformed,
+    notTried: pool.filter(id => !probed.has(id)) };
   return { checks, metrics };
 }
 
