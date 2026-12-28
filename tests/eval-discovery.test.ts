@@ -243,6 +243,53 @@ describe("expenses fixture", () => {
       expect((await list("search=Parking")).items[0]!.amount).toBe("8.65");
     }, ["R3", "R4"]);
   });
+  it("turns on each of the newer defects alone", async () => {
+    await withApp("broken", async ({ list, send }) => {
+      expect((await send("POST", "/api/expenses", { title: " ", amount: "5" })).status).toBe(201);
+      expect((await list()).items[0]).toMatchObject({ title: "", amount: "5.00" });
+      expect((await send("POST", "/api/expenses", { title: "Zero", amount: "0" })).status).toBe(400);
+      expect((await list("search=Taxi")).total).toBe("672.54");
+      await send("GET", "/");
+      expect((await list()).items[0]!.title).toBe("");
+    }, ["R1"]);
+    await withApp("broken", async ({ list, send }) => {
+      const taxi = await list("search=taxi");
+      expect(taxi.items).toHaveLength(2);
+      expect(taxi.total).toBe("40.50");
+      expect((await list()).total).toBe("667.54");
+      expect((await send("POST", "/api/expenses", { title: " ", amount: "5" })).status).toBe(400);
+    }, ["R5"]);
+    await withApp("broken", async ({ list, send }) => {
+      await send("DELETE", `/api/expenses/${ID.Parking}`);
+      expect((await list("search=USB")).items).toHaveLength(0);
+      const after = await list();
+      expect(after.total).toBe("650.05");
+      expect(after.pages).toBe(2);
+      expect((await list("search=coffee")).items).toHaveLength(1);
+    }, ["R7"]);
+    await withApp("broken", async ({ list, send }) => {
+      expect((await send("POST", "/api/expenses", { title: "Kept", amount: "3" })).status).toBe(201);
+      await send("PUT", `/api/expenses/${ID.Parking}`, { amount: "8.65" });
+      expect((await list("search=Parking")).items[0]!.amount).toBe("8.65");
+      await send("GET", "/");
+      const after = await list();
+      expect(after.items[0]!.title).toBe("Monitor stand");
+      expect(after.total).toBe("667.54");
+      expect((await list("search=Parking")).items[0]!.amount).toBe("7.50");
+    }, ["R8"]);
+  });
+  it("sums the full search result when the search and total defects are both on", async () => {
+    await withApp("broken", async ({ list, events }) => {
+      const coffee = await list("search=coffee");
+      expect(coffee.items).toEqual([]);
+      expect(coffee.total).toBe("16.80");
+      expect(events.flatMap(event => event.probes ?? [])).toEqual(["R4", "R5"]);
+      expect(events.flatMap(event => event.evidence ?? [])).toEqual([
+        { requirement: "R4", anyOf: [[{ text: "coffee" }]] },
+        { requirement: "R5", anyOf: [[{ number: 667.54 }, { number: 16.8 }]] },
+      ]);
+    }, ["R4", "R5"]);
+  });
   it.each([["deleted with another expense", "R7"], ["dropped by a reload", "R8"]] as const)("records a blank title as a blank word with its amount (%s)", async (_, defect) => {
     const active = ["R1", defect];
     await withApp("broken", async ({ list, send, events }) => {
