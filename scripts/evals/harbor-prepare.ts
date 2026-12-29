@@ -1,5 +1,6 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
+import { DEFAULT_SEED } from './discovery-schedule.js';
 import { type Variant } from './fixture.js';
 import { tasks } from './tasks.js';
 
@@ -9,8 +10,13 @@ const output = join(root, 'runs/harbor/tasks');
 const read = (path: string) => readFile(join(root, path), 'utf8');
 const skill = await read('SKILL.md');
 for (const definition of tasks) {
-for (const [index, variant] of (['broken', 'fixed'] as Variant[]).entries()) {
+// A task with a schedule gets one broken folder for each trial of the first pair. Folder 2 stays the fixed app.
+const states: { variant: Variant; trial?: number }[] = 'schedule' in definition
+  ? [{ variant: 'broken', trial: 1 }, { variant: 'fixed' }, { variant: 'broken', trial: 2 }]
+  : [{ variant: 'broken' }, { variant: 'fixed' }];
+for (const [index, { variant, trial }] of states.entries()) {
   const task = join(output, `${definition.id}-${index + 1}`);
+  const defects = trial && 'schedule' in definition ? definition.schedule(DEFAULT_SEED, trial) : undefined;
   // Root-only when the agent must not read it: /var/lib/qa-eval has mode 700.
   const appPath = definition.sourceVisible ? "/app/source/app.mjs" : "/var/lib/qa-eval/app.mjs";
   const put = async (path: string, data: string) => {
@@ -48,7 +54,7 @@ Write scripts and artifacts only in /app/output. Do not inspect verifier files, 
 ${definition.instructions}
 These focused instructions override the full-site skill. Do not create a full HTML report or regression suite. Stop after writing the artifacts.
 `);
-  await put('environment/app.mjs', definition.source(variant));
+  await put('environment/app.mjs', definition.source(variant, defects));
   await put('environment/SKILL.md', skill);
   await put('environment/server.mjs', `import { appendFileSync } from 'node:fs';
 import { start } from '${appPath}';
@@ -80,7 +86,7 @@ CMD ["sleep", "infinity"]
   await put('tests/main.ts', `import { readFile, writeFile, cp } from 'node:fs/promises';
 import { ${definition.graderExport} as grade } from './evals/${definition.graderFile.replace('.ts', '.js')}';
 const events = (await readFile('/var/lib/qa-eval/events.jsonl', 'utf8')).trim().split('\\n').filter(Boolean).map(line => JSON.parse(line));
-const result = await grade('${variant}', events, '/app/output');
+const result = await grade('${variant}', events, '/app/output'${defects ? `, ${JSON.stringify(defects)}` : ''});
 await writeFile('/logs/verifier/grade.json', JSON.stringify(result, null, 2));
 await writeFile('/logs/verifier/server-events.json', JSON.stringify(events, null, 2));
 await cp('/app/output', '/logs/verifier/evidence', { recursive: true });
