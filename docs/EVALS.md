@@ -123,7 +123,7 @@ The trial number and the seed set which defects are on:
 - The prompt never gives the number of defects, the sets or the seed.
 - `grade.json` lists the defects that were on as `seeded`. `summary.json` holds the `seed`. The report shows both.
 - The scripted demo runs one trial, so it covers the set of trial 1. A unit test runs the scripted reference on the sets of trials 1 and 2.
-- The Harbor tasks do not use the schedule. Their broken app has all eight on.
+- Harbor has one broken folder for each set of the first pair of trials with seed 1: `discovery-1` has the set of trial 1 and `discovery-3` has the set of trial 2. `discovery-2` is the fixed app.
 
 The app marks each browser request that could expose a seeded defect, on the broken and the fixed app. A request marks a defect only when that defect alone changes the outcome of the request. A pass needs such a request for all eight requirements, on the broken and the fixed app, so a quick "all fine" does not pass. A pass on the broken app also needs a finding for each defect that is on, and no finding for a requirement that works. A pass on the fixed app needs no findings.
 
@@ -185,7 +185,7 @@ The default is three fresh attempts per task and state (18 trials with all tasks
 
 Use `byTask` and trial rows to inspect each task separately; an aggregate score can hide a regression. Use separate columns for broken-state detection and fixed-state false alarms, plus overall pass rate and runtime. A higher score here means better performance **on these selected tasks**, not a generally better QA agent. Repeat trials and add diverse scenarios before drawing broader conclusions.
 
-For a container-based Claude Code/Codex comparison, use [Harbor](HARBOR.md#compare-agents). Its defaults are three attempts per task and state per agent and an agent limit of 240 seconds, or 600 for `discovery`; the local runner defaults to 180 and 600 seconds, so align limits before comparing across runners. The broken `discovery` app of Harbor has all eight defects on and the local one has 3 to 5, so do not compare `discovery` results across runners.
+For a container-based Claude Code/Codex comparison, use [Harbor](HARBOR.md#compare-agents). Its defaults are three attempts per task folder per agent and an agent limit of 240 seconds, or 600 for `discovery`; the local runner defaults to 180 and 600 seconds, so align limits before comparing across runners. Harbor runs only the `discovery` sets of trials 1 and 2 of seed 1, and it runs both sets in every attempt. Compare `discovery` results across runners only for those two trials with seed 1.
 
 ### Timings in the report
 

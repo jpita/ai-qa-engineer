@@ -25,12 +25,12 @@ Host-installed agent CLIs and Playwright Chromium are not required for Harbor: t
 ## Check the evaluation without calling a model
 
 ```bash
-npm run harbor:oracle           # scripted reference: expect 6 rewards of 1
-npm run harbor:nop              # does nothing: expect 6 rewards of 0
+npm run harbor:oracle           # scripted reference: expect 7 rewards of 1
+npm run harbor:nop              # does nothing: expect 7 rewards of 0
 npm run harbor:view             # http://127.0.0.1:8080
 ```
 
-Each check regenerates the tasks and runs both states of all three tasks sequentially. Neither needs model credentials. Oracle proves the task is solvable; nop checks that doing nothing earns no reward. These are checks of the evaluation machinery, not AI scores. Nop's zero rewards are the expected result.
+Each check regenerates the tasks and runs every folder of the three tasks, one at a time. Neither needs model credentials. Oracle proves the task is solvable; nop checks that doing nothing earns no reward. These are checks of the evaluation machinery, not AI scores. Nop's zero rewards are the expected result.
 
 To generate task files without building containers or running trials:
 
@@ -46,8 +46,11 @@ npm run harbor:prepare
 | `profile-2` | The changed bio survives a full reload | `working`, with no findings |
 | `calculation-1` | Text requirements return a wrong score despite HTTP success | `bug`, with independently calculated expectations |
 | `calculation-2` | Both requirement formats return correct scores | `working`, with no findings |
-| `discovery-1` | One or more of the eight requirements are not met | `bug`, with one supported finding per defect |
+| `discovery-1` | R1, R3, R7 and R8 are not met | `bug`, with one supported finding per defect |
 | `discovery-2` | All eight requirements are met | `working`, with no findings |
+| `discovery-3` | R2, R4, R5 and R6 are not met | `bug`, with one supported finding per defect |
+
+The two broken `discovery` folders hold the [defect sets](EVALS.md#defect-discovery) of trials 1 and 2 of seed 1, the same sets as in the local runner. Each defect is on in exactly one of them. Harbor has no `--seed` option.
 
 The agent receives the requirement, `/app/SKILL.md`, the running app at `http://localhost:3000`, and only that app's source at `/app/source/app.mjs`. For `discovery`, the source is in a root-only folder and the agent is told that it is not available. It is not told the state. It runs as an unprivileged user and writes scripts and [required artifacts](EVALS.md#trial-artifacts) to `/app/output`.
 
@@ -66,7 +69,7 @@ Keep tokens out of the repo and job configuration. The wrapper checks for creden
 npm run harbor:compare
 ```
 
-This runs Claude Code and Codex against all tasks and states, three times each: **2 agents × 3 tasks × 2 states × 3 attempts = 36 trials**, one at a time to reduce local resource contention. A quick 12-trial comparison uses:
+This runs Claude Code and Codex against all seven task folders, three times each: **2 agents × 7 folders × 3 attempts = 42 trials**, one at a time to reduce local resource contention. A quick 14-trial comparison uses:
 
 ```bash
 npm run harbor:compare -- --n-attempts 1
@@ -103,7 +106,7 @@ The agent's `result.json` inside its output is the QA verdict; Harbor's trial-le
 
 Reward **1** means all shared grading checks passed; **0** means at least one failed. An execution or verifier error may leave no reward, so inspect errors and timeouts as well as scores. For a broken app, identifying and proving the bug passes. For a fixed app, correctly reporting no bug passes.
 
-Compare each agent/model's mean reward, results for both states, attempted/completed/error counts and agent execution duration. With a reward for every attempt, mean reward × 100 is the pass percentage. For an overall success rate, count errored attempts in the denominator rather than silently dropping them. Environment setup and verification time are separate from agent execution; inspect successful-trial speed alongside pass rate.
+Compare each agent/model's mean reward, results for both states, attempted/completed/error counts and agent execution duration. With a reward for every attempt, mean reward × 100 is the pass percentage. Two of the three `discovery` folders are broken apps, so the mean reward of `discovery` gives the broken state twice the weight of the fixed state. For an overall success rate, count errored attempts in the denominator rather than silently dropping them. Environment setup and verification time are separate from agent execution; inspect successful-trial speed alongside pass rate.
 
 These are three focused tasks, not a broad agent ranking. The [same evidence limitations](EVALS.md#limits) apply: request headers and PNG signature checks do not establish screenshot relevance or resist deliberate manipulation.
 
