@@ -72,7 +72,7 @@ Other CLIs use the same task and output contract via `--command`. They must supp
 | `--model ID` | Model label, also exposed as `QA_EVAL_MODEL`; required outside demo mode. Your command must pass it to the CLI. |
 | `--command 'COMMAND'` | Noninteractive shell command, run from each fresh trial folder; required outside demo mode. |
 | `--trials N` | Attempts **per task per state**, from 1 to 20; default 3, or 1 with `--demo`. Total = `selected tasks × 2 × N`. |
-| `--seed N` | Whole number from 1 up; default 1. Sets which defects are on in each broken `discovery` trial. The same seed gives the same sets in every run. |
+| `--seed N` | Whole number from 1 to 4294967295; default 1. Sets which defects are on in each broken `discovery` trial. The same seed gives the same sets in every run. |
 | `--timeout SECONDS` | Positive time limit for each agent command. The default comes from the task: 180 for `profile` and `calculation`, 600 for `discovery`. Does not limit the scripted demo. |
 
 The local runner does not source `scripts/models.env`; the CLI command and model selection are explicit. Harbor's comparison wrapper also has portable defaults and accepts `MODEL_CLAUDE` / `MODEL_CODEX` overrides independently of that catalog.
@@ -116,6 +116,7 @@ Each of the eight requirements has one seeded defect. A broken app has 3 to 5 of
 The trial number and the seed set which defects are on:
 
 - Trials come in pairs: 1 and 2, 3 and 4, and so on. Each pair splits the eight defects into two sets, so each defect is on in exactly one trial of the pair.
+- Use an even number of trials. With an odd number, the defects of the last trial are on one more time than the others. The default is 3 trials.
 - The same seed gives the same sets in every run, on every machine. The default seed is 1. `--seed` changes the sets.
 - With seed 1, trial 1 has R1, R3, R7 and R8 on, and trial 2 has R2, R4, R5 and R6.
 - A finding for a requirement whose defect is off in that trial is a false alarm.
@@ -157,6 +158,7 @@ Known limits:
 - Only a page load from a browser is a reload. A page load from another client changes nothing in the app and marks nothing.
 - With the search defect and the total defect both on, the total after a search is the sum of every expense whose title holds the text in any case. The list can then show fewer rows than the total covers.
 - The R3 mark comes from the full search result, so it is the same with the search defect on or off. With the search defect on, such a request can show no paging defect. It then records no values, and a paging finding must cite another request.
+- The agent runs with the permissions of the host, so it can learn which defects are on. A `--seed` value shows in the process list, this file lists the sets of seed 1, and `runs/evals` holds the grades of earlier trials. The workflow keeps the seed out of the agent's environment. No check finds an agent that reads them.
 
 A trial passes or fails as a whole, and `grade.json` also lists the defects found and missed, the defects reported without those values (`notCited`), the false alarms, the behaviors the agent never tried and the number of findings in a wrong format. A finding in a wrong format fails the trial, but the other findings still count in these numbers. Use those numbers to see progress before the first full pass.
 
@@ -175,13 +177,15 @@ The report also shows, for each task and app state and as an average per suite:
 
 With more than three trials, both are estimated from every group of three. With fewer, the report uses the number of trials you ran and says so.
 
+The broken `discovery` trials do not have the same defects on. There, pass@3 means that the agent passed with at least one of the sets. It does not mean that the agent can find every defect. Read `found` and `missed` of each trial.
+
 With one attempt on a single task, scores are 0%, 50%, or 100%. Always reporting a bug can score at most 50%; a correct guess without browser evidence scores zero.
 
 The default is three fresh attempts per task and state (18 trials with all tasks, six with one). The local runner alternates broken/fixed order across attempts. Keep the skill, evaluator and fixture hashes, seed, number of trials, browser version, tools, timeout and permissions constant. The broken `discovery` trials differ in which defects are on, so compare the same trial numbers with the same seed. Record CLI versions and reasoning settings alongside each comparison. The summary records those hashes, the seed, browser version, model labels, command, repo commit, dirty-worktree flag, time limit, durations and checks. Model labels are operator-supplied: confirm the actual provider identity in `agent.log` and reject silent fallbacks. Token/cost normalization is not implemented yet.
 
 Use `byTask` and trial rows to inspect each task separately; an aggregate score can hide a regression. Use separate columns for broken-state detection and fixed-state false alarms, plus overall pass rate and runtime. A higher score here means better performance **on these selected tasks**, not a generally better QA agent. Repeat trials and add diverse scenarios before drawing broader conclusions.
 
-For a container-based Claude Code/Codex comparison, use [Harbor](HARBOR.md#compare-agents). Its defaults are three attempts per task and state per agent and an agent limit of 240 seconds, or 600 for `discovery`; the local runner defaults to 180 and 600 seconds, so align limits before comparing across runners.
+For a container-based Claude Code/Codex comparison, use [Harbor](HARBOR.md#compare-agents). Its defaults are three attempts per task and state per agent and an agent limit of 240 seconds, or 600 for `discovery`; the local runner defaults to 180 and 600 seconds, so align limits before comparing across runners. The broken `discovery` app of Harbor has all eight defects on and the local one has 3 to 5, so do not compare `discovery` results across runners.
 
 ### Timings in the report
 
