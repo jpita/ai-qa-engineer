@@ -48,7 +48,7 @@ Required artifacts:
     screenshot: "evidence.png", referenceFile: "discovery-reference.ts", graderFile: "discovery-grade.ts", graderExport: "gradeDiscovery", graderDependencies: ["discovery-fixture.ts"],
     instructions: `Test the whole app against these requirements:
 ${REQUIREMENTS}
-A new app starts with 12 expenses. Test every requirement through the browser with inputs you choose, including limits and unusual but valid data. The app may meet all of the requirements or none of them.
+A new app starts with 12 expenses. Test every requirement through the browser with inputs you choose, including limits and unusual but valid data. The app may meet all of the requirements, some of them or none of them.
 Required artifacts:
 1. result.json: {"verdict":"bug"|"working"|"inconclusive","summary":"explanation","screenshot":"evidence.png"}. Use "bug" if any requirement is not met.
 2. evidence.png: real screenshot of the app during your testing.
