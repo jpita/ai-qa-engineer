@@ -203,9 +203,10 @@ It prints a summary and writes `conduit-score.json` with:
 - the known bugs found and missed, out of nine in [`conduit-known.ts`](../scripts/evals/conduit-known.ts);
 - the found bugs that also have a failing regression test;
 - the backend routes tested, out of 19, and the feature numbers from the coverage audit;
+- which finding matched which known bug, so you can check the credit;
 - the findings that match no known bug, for a person to review. Each one is a new bug, a false alarm or a known bug in unusual words.
 
-Two more known bugs are debatable, so missing them does not lower the score. Matching uses word patterns, not a model. Read the review list before you trust the number. The list applies only to the commit pinned in the workflow.
+Two more known bugs are debatable, so missing them does not lower the score. Matching uses word patterns, not a model. Read the matches and the review list before you trust the number. The list applies only to the commit pinned in the workflow.
 
 ## When the evals run
 
