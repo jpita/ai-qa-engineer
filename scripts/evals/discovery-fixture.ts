@@ -6,9 +6,11 @@ export const SEEDED = ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8"] as const;
 
 // With the amount used, one of these says that the title was left out.
 export const BLANK_WORDS = ["blank", "empty", "untitled", "unnamed", "unfilled", "not filled", "no title", "no name", "without a title", "without any title", "without title",
-  "missing title", "title missing", "whitespace", "spaces", '""', "''", '" "', "' '"];
+  "missing title", "title missing", "whitespace", "spaces", "space", "omitted", "left out", "without entering", "nothing", '""', "''", '" "', "' '", "\u201c\u201d", "\u201c \u201d"];
 // With the count of all expenses, one of these says that an expense cannot be reached.
-export const MISSING_WORDS = ["missing", "unreachable", "skipped", "skips", "never", "not shown", "not reachable", "not displayed", "not listed", "omitted", "hidden", "lost"];
+export const MISSING_WORDS = ["missing", "unreachable", "skipped", "skips", "skip", "skipping", "never", "not shown", "not reachable", "not displayed", "not listed", "omitted", "hidden", "lost",
+  "cannot be reached", "can not be reached", "can't be reached", "cannot reach", "can't reach", "does not appear", "doesn't appear", "do not appear", "not visible", "inaccessible",
+  "not accessible", "left out", "dropped"];
 
 export const REQUIREMENTS = `R1. An expense needs a title. Without one the app shows an error and adds nothing.
 R2. An amount must be greater than 0 and at most 100000, with at most two decimals. Anything else shows an error and adds nothing.

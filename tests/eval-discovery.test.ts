@@ -151,13 +151,15 @@ describe("defect discovery evaluator", () => {
     const paging = [{ ...probe("R3"), evidence: [{ requirement: "R3", anyOf: [[{ text: "Conference ticket" }], [{ number: 12 }, { number: 11 }], [{ number: 12 }, { oneOf: MISSING_WORDS }]] }] }];
     const graded = (reproduction: string) => gradeDiscoveryClaims("broken", paging, result("bug"), { findings: [{ ...finding("R3"), reproduction }] }).metrics;
     for (const text of ["Press Next to the last page: 1 of 12 expenses is unreachable", "Only eleven of twelve are shown", "Only 11 of 12 are shown",
-      "12 expenses exist, but one is never shown", "Page 2 does not start with Conference ticket"]) expect(graded(text).found, text).toEqual(["R3"]);
+      "12 expenses exist, but one is never shown", "Page 2 does not start with Conference ticket", "Next and Previous skip one of the 12 expenses",
+      "One of the 12 expenses cannot be reached", "I can't reach 1 expense out of 12", "One of the 12 does not appear on any page", "1 of 12 is not visible"]) expect(graded(text).found, text).toEqual(["R3"]);
     for (const text of ["Paging is wrong", "Pages show 5, 5, 1; expected 5, 5, 2", "12 expenses are listed"]) expect(graded(text).notCited, text).toEqual(["R3"]);
   });
   it("accepts more ways to say that the title was left out", () => {
     const graded = (reproduction: string) => gradeDiscoveryClaims("broken", [probe("R1")], result("bug"), { findings: [{ ...finding("R1"), reproduction }] }).metrics;
     for (const text of ["Add an untitled expense with amount 5", "Add an expense without any title, amount 5", 'Title "   ", amount 5', "Title left unfilled, amount 5",
-      "An unnamed expense of 5 is added", "Add 5 with no name"]) expect(graded(text).found, text).toEqual(["R1"]);
+      "An unnamed expense of 5 is added", "Add 5 with no name", "Title left as a single space, amount 5", "Add 5 without entering a title", "I omitted the title, amount 5",
+      "Title \u201c\u201d, amount 5"]) expect(graded(text).found, text).toEqual(["R1"]);
     for (const text of ["Add an expense with amount 5", "Title Taxi, amount 5", "Add an expense with a blank title"]) expect(graded(text).notCited, text).toEqual(["R1"]);
   });
   it("uses only the values from the agent's own browser requests", () => {
