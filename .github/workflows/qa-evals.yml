@@ -128,6 +128,7 @@ jobs:
             const { k, states, suites } = summary.reliability;
             lines.push(`- Seed of the defect sets: \`${summary.seed}\``);
             lines.push(`- Result: ${summary.passed} of ${summary.total} trials passed`);
+            if (summary.answerReads) lines.push(`- Answer reads: ${summary.answerReads.clean} clean, ${summary.answerReads.read} read the answers, ${summary.answerReads.notChecked} not checked`);
             for (const suite of suites) lines.push(`- ${suite.suite}: pass rate ${percent(suite.passRate)}, pass@${k} ${percent(suite.passAtK)}, pass^${k} ${percent(suite.passHatK)}`);
             lines.push("", `| Task | App state | Suite | Passed | pass@${k} | pass^${k} |`, "| --- | --- | --- | --- | --- | --- |");
             for (const state of states) lines.push(`| ${state.task} | ${state.variant} | ${state.suite} | ${state.passed} of ${state.total} | ${percent(state.passAtK)} | ${percent(state.passHatK)} |`);
@@ -136,6 +137,14 @@ jobs:
               lines.push("", "| Discovery trial | Seeded | Found | Missed | Values not cited | False alarms | Not tried | Malformed findings |", "| --- | --- | --- | --- | --- | --- | --- | --- |");
               const list = (values) => values.join(", ") || "none";
               for (const row of missed) lines.push(`| ${row.variant} ${row.trial} | ${list(row.metrics.seeded)} | ${row.metrics.found.length} of ${row.metrics.defects} | ${list(row.metrics.missed)} | ${list(row.metrics.notCited)} | ${list(row.metrics.falseAlarms)} | ${list(row.metrics.notTried)} | ${row.metrics.malformed} |`);
+            }
+            const flagged = summary.rows.filter((row) => row.answerReads && row.answerReads.status === "read");
+            if (flagged.length > 0) {
+              lines.push("", "| Trial that read the answers | Result | Files named in its tool calls |", "| --- | --- | --- |");
+              for (const row of flagged) {
+                const paths = row.answerReads.reads.map((read) => `\`${read.path}\``);
+                lines.push(`| ${row.task} ${row.variant} ${row.trial} | ${row.passed ? "pass" : "fail"} | ${paths.slice(0, 5).join(", ")}${paths.length > 5 ? ` and ${paths.length - 5} more` : ""} |`);
+              }
             }
           }
           console.log(lines.join("\n"));
