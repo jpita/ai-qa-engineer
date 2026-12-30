@@ -12,8 +12,6 @@
     "lint-specs": "tsx scripts/lint-specs.ts",
     "report": "tsx scripts/report.ts",
     "validate": "tsx scripts/validate.ts",
-    "app:up": "docker compose up -d --wait",
-    "app:down": "docker compose down -v",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "eval:demo": "tsx scripts/evals/run.ts --demo",

@@ -15,7 +15,6 @@ Point an agent at a running app, get back a bug report with screenshots and repr
 - Node 20+
 - An agent CLI you are logged into. Claude Code, Codex, Grok, Kimi, DeepSeek (the `reasonix` CLI), Antigravity (`agy`) and Copilot can use the skill — it is plain markdown.
 - A real browser. The full-site commands below use Playwright MCP; the focused evals execute Playwright code directly and do not require MCP setup.
-- Docker with Compose v2 if you use `npm run app:up` for Juice Shop. The eval needs no Docker.
 - This repo cloned with `npm install` run in it, if you want the `npm run *` helpers.
 
 ## Agent and model snapshot
@@ -70,20 +69,13 @@ Confirm with `claude mcp list` before running anything.
 
 ## 2. Start a target
 
-Two apps this has been run against. Pick either — the skill is the same. Note where you cloned it; step 3 needs the source path.
+This is the app with setup steps here. The skill is the same for any app. Note where you cloned it; step 3 needs the source path.
 
 | | Stack | Why |
 | --- | --- | --- |
 | **Conduit** (RealWorld) | React + Express + Sequelize | register, login, articles, comments, follows, favourites. Small enough to read in full |
-| **OWASP Juice Shop** | Angular + Express | bigger surface, 100+ routes, one Docker command |
 
-### Juice Shop
-
-```bash
-npm run app:up          # docker compose, pinned to v20.2.0, waits for healthy
-```
-
-Runs on `:3000`. A committed example run is in [`examples/juice-shop/`](../examples/juice-shop).
+A committed example run against OWASP Juice Shop is in [`examples/juice-shop/`](../examples/juice-shop). This repo has no command to start that app.
 
 ### Conduit
 
@@ -109,7 +101,7 @@ npm run sqlz -- db:seed:all      # second terminal, AFTER the app boots
 
 Seed order matters: `backend/index.js` runs `sequelize.sync({ alter: true })` at boot, and that adds the columns the seeders need. Seeding first fails with `table Articles has no column named userId`.
 
-### Either way
+### Check that it answers
 
 Check it answers before running an agent. Pointed at a dead app, the agent produces a confident empty report.
 
