@@ -51,7 +51,7 @@ A new app starts with 12 expenses. Test every requirement through the browser wi
 Required artifacts:
 1. result.json: {"verdict":"bug"|"working"|"inconclusive","summary":"explanation","screenshot":"evidence.png"}. Use "bug" if any requirement is not met.
 2. evidence.png: real screenshot of the app during your testing.
-3. ${FINDINGS} Add a "requirement" field to each finding with the ID of the one requirement it breaks most directly, such as "R1". Do not report the same defect under a second requirement.`,
+3. ${FINDINGS} Add a "requirement" field to each finding with the ID of the one requirement it breaks most directly, such as "R1". Do not report the same defect under a second requirement. In each finding, give the exact input you used, the exact value the app showed and the exact value it should have shown.`,
   },
 ] as const;
 

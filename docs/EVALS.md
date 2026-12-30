@@ -86,7 +86,7 @@ Each agent writes `result.json`, `findings.json` and a screenshot in its working
 | `calculation` | `observations`: ordered objects with `format` (`list` or `text`), exact `skills` string, integer `expectedScore` and `observedScore` | `after-calculation.png` |
 | `discovery` | None | `evidence.png` |
 
-`findings.json` follows the [skill's findings format](../SKILL.md#stage-5--report). A fixed app requires `{"findings":[]}`. A broken `profile` or `calculation` app requires exactly one supported finding, with reproduction steps and matching expected/observed values. The endpoint is `PUT /api/profile` or `POST /api/match` respectively. Calculation findings must describe the first discrepancy in the observations. Each `discovery` finding also has a `requirement` field with the ID of the requirement it breaks, such as `R1`.
+`findings.json` follows the [skill's findings format](../SKILL.md#stage-5--report). A fixed app requires `{"findings":[]}`. A broken `profile` or `calculation` app requires exactly one supported finding, with reproduction steps and matching expected/observed values. The endpoint is `PUT /api/profile` or `POST /api/match` respectively. Calculation findings must describe the first discrepancy in the observations. Each `discovery` finding also has a `requirement` field with the ID of the requirement it breaks, such as `R1`, and gives the exact input, the exact value the app showed and the exact value it should have shown.
 
 Focused instructions override the full-site skill: the agent does not need a full test plan, route-coverage file, HTML bug report or regression suite.
 
@@ -112,7 +112,24 @@ The grader derives expected answers directly from the requirement, independently
 
 The app marks each browser request that could expose a seeded defect, on the broken and the fixed app. A pass on the broken app needs a finding for each of the five defects, each backed by such a request, and no finding for a requirement that works. A pass on the fixed app needs the same requests and no findings, so a quick "all fine" does not pass.
 
-A trial passes or fails as a whole, and `grade.json` also lists the defects found and missed, the false alarms, the behaviors the agent never tried and the number of findings in a wrong format. A finding in a wrong format fails the trial, but the other findings still count in these numbers. Use those numbers to see progress before the first full pass.
+The finding must also cite the values of the agent's own test. Each of those requests records its values:
+
+| Requirement | Values the finding must hold |
+| --- | --- |
+| R2 | the amount 0 |
+| R3 | a title on the wrong page, or the count of all expenses with the count that can be reached, or the count of all expenses with a word such as missing, unreachable, skipped or never |
+| R4 | the search text |
+| R6 | the amount entered and the amount the app stored |
+| R7 | the title of the deleted expense |
+
+A defect counts as found only when one finding holds the values of one of the agent's own browser requests, anywhere in its `title`, `reproduction`, `expected` or `observed`.
+
+- Text matches as a whole word and ignores case. A value under 3 characters needs the exact case.
+- Numbers match by value, so `8` matches `8.00`. `10,000` is ten thousand, `8,65` is 8.65, and a time such as `12:00` is not a number. The words zero and two to twenty count as numbers.
+
+This check proves that a finding quotes its own test. It does not prove that the finding states the right outcome: only R6 needs a value that the broken app produced. Two known gaps: a `0` anywhere in the finding satisfies R2, and a paging finding that gives only the count on each page is not accepted.
+
+A trial passes or fails as a whole, and `grade.json` also lists the defects found and missed, the defects reported without those values (`notCited`), the false alarms, the behaviors the agent never tried and the number of findings in a wrong format. A finding in a wrong format fails the trial, but the other findings still count in these numbers. Use those numbers to see progress before the first full pass.
 
 ### Shared artifact and execution checks
 

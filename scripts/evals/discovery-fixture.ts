@@ -4,6 +4,9 @@ import type { Variant } from "./fixture.js";
 // so claiming them is a false alarm.
 export const SEEDED = ["R2", "R3", "R4", "R6", "R7"] as const;
 
+// With the count of all expenses, one of these says that an expense cannot be reached.
+export const MISSING_WORDS = ["missing", "unreachable", "skipped", "skips", "never", "not shown", "not reachable", "not displayed", "not listed", "omitted", "hidden", "lost"];
+
 export const REQUIREMENTS = `R1. An expense needs a title. Without one the app shows an error and adds nothing.
 R2. An amount must be greater than 0 and at most 100000, with at most two decimals. Anything else shows an error and adds nothing.
 R3. The list shows the newest expense first, five per page. Next and Previous together reach every expense.
@@ -64,6 +67,9 @@ const invalid='Enter an amount greater than 0 and at most 100000, with at most t
 // Above the limit a number no longer holds every cent, so the fixed app would store a wrong amount.
 const cents=text=>{const value=/^\\d+(\\.\\d{1,2})?$/.test(String(text).trim())?Math.round(Number(text)*100):NaN;return value<=10000000?value:NaN};
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const number=value=>({number:value});
+const text=value=>({text:value});
+const gone=${JSON.stringify({ oneOf: MISSING_WORDS })};
 export function start(record=()=>{}) {
  let id=0;
  let expenses=seed.map(([title,amount])=>({id:++id,title,cents:cents(amount)}));
@@ -73,21 +79,24 @@ export function start(record=()=>{}) {
   const browser=!!req.headers['sec-fetch-mode'];
   const send=(status,data,type='application/json')=>{res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-store'});res.end(data)};
   const json=(status,data)=>send(status,JSON.stringify(data));
-  const probes=[];
-  const log=()=>record({method:req.method,path,browser,probes});
-  // Serve the wrong outcome only on the broken app; note when the input tells them apart.
-  const pick=(requirement,right,wrong)=>{if(!same(right,wrong))probes.push(requirement);return broken?wrong:right};
+  const probes=[],evidence=[];
+  const log=()=>record({method:req.method,path,browser,probes,evidence});
+  // Serve the wrong outcome only on the broken app; note when the input tells them apart,
+  // with the values a finding needs to describe the difference.
+  const pick=(requirement,right,wrong,anyOf)=>{if(!same(right,wrong)){probes.push(requirement);evidence.push({requirement,anyOf:anyOf()})}return broken?wrong:right};
   const read=async()=>{let raw='';for await(const chunk of req)raw+=chunk;try{const body=JSON.parse(raw);return body&&typeof body==='object'?body:{}}catch{return {}}};
   const show=e=>({id:e.id,title:e.title,amount:(e.cents/100).toFixed(2)});
   if(req.method==='GET'&&path==='/'){log();return send(200,html,'text/html')}
   if(req.method==='GET'&&path==='/api/expenses'){
    const search=url.searchParams.get('search')??'';
    const newest=[...expenses].reverse();
-   const found=pick('R4',newest.filter(e=>e.title.toLowerCase().includes(search.toLowerCase())),newest.filter(e=>e.title.includes(search)));
+   const found=pick('R4',newest.filter(e=>e.title.toLowerCase().includes(search.toLowerCase())),newest.filter(e=>e.title.includes(search)),()=>[[text(search)]]);
    const pages=Math.max(1,Math.ceil(found.length/5));
    const page=Math.min(pages,Math.max(1,Number.parseInt(url.searchParams.get('page')??'1')||1));
    const first=(page-1)*5;
-   const items=pick('R3',found.slice(first,first+5),found.slice(page>1?first+1:first,first+(page>1?6:5)));
+   const right=found.slice(first,first+5),wrong=found.slice(page>1?first+1:first,first+(page>1?6:5));
+   const moved=[...right.filter(e=>!wrong.includes(e)),...wrong.filter(e=>!right.includes(e))];
+   const items=pick('R3',right,wrong,()=>[...moved.map(e=>[text(e.title)]),[number(found.length),number(found.length-1)],[number(found.length),gone]]);
    log();
    return json(200,{items:items.map(show),page,pages,total:(expenses.reduce((sum,e)=>sum+e.cents,0)/100).toFixed(2)});
   }
@@ -96,7 +105,7 @@ export function start(record=()=>{}) {
    const title=String(body.title??'').trim();
    const amount=cents(body.amount??'');
    if(!title){log();return json(400,{error:'Enter a title'})}
-   const accepted=pick('R2',amount>0,amount>=0);
+   const accepted=pick('R2',amount>0,amount>=0,()=>[[number(0)]]);
    log();
    if(!accepted)return json(400,{error:invalid});
    expenses.push({id:++id,title,cents:amount});
@@ -106,12 +115,13 @@ export function start(record=()=>{}) {
   if(target&&req.method==='PUT'){
    const amount=cents((await read()).amount??'');
    if(!(amount>0)){log();return json(400,{error:invalid})}
-   target.cents=pick('R6',amount,Math.max(100,Math.floor(amount/100)*100));
+   const floored=Math.max(100,Math.floor(amount/100)*100);
+   target.cents=pick('R6',amount,floored,()=>[[number(amount/100),number(floored/100)]]);
    log();
    return json(200,show(target));
   }
   if(target&&req.method==='DELETE'){
-   expenses=pick('R7',expenses.filter(e=>e!==target),expenses.filter(e=>e.title!==target.title));
+   expenses=pick('R7',expenses.filter(e=>e!==target),expenses.filter(e=>e.title!==target.title),()=>[[text(target.title)]]);
    log();
    return json(200,{ok:true});
   }
