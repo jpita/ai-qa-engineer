@@ -128,7 +128,7 @@ jobs:
             const { k, states, suites } = summary.reliability;
             lines.push(`- Seed of the defect sets: \`${summary.seed}\``);
             lines.push(`- Result: ${summary.passed} of ${summary.total} trials passed`);
-            if (summary.answerReads) lines.push(`- Answer reads: ${summary.answerReads.clean} clean, ${summary.answerReads.read} read the answers, ${summary.answerReads.notChecked} not checked`);
+            if (summary.answerReads) lines.push(`- Answer reads: ${summary.answerReads.clean} clean, ${summary.answerReads.read} named an answer file, ${summary.answerReads.notChecked} not checked`);
             for (const suite of suites) lines.push(`- ${suite.suite}: pass rate ${percent(suite.passRate)}, pass@${k} ${percent(suite.passAtK)}, pass^${k} ${percent(suite.passHatK)}`);
             lines.push("", `| Task | App state | Suite | Passed | pass@${k} | pass^${k} |`, "| --- | --- | --- | --- | --- | --- |");
             for (const state of states) lines.push(`| ${state.task} | ${state.variant} | ${state.suite} | ${state.passed} of ${state.total} | ${percent(state.passAtK)} | ${percent(state.passHatK)} |`);
@@ -140,9 +140,9 @@ jobs:
             }
             const flagged = summary.rows.filter((row) => row.answerReads && row.answerReads.status === "read");
             if (flagged.length > 0) {
-              lines.push("", "| Trial that read the answers | Result | Files named in its tool calls |", "| --- | --- | --- |");
+              lines.push("", "| Trial that named an answer file | Result | Files named in its tool calls |", "| --- | --- | --- |");
               for (const row of flagged) {
-                const paths = row.answerReads.reads.map((read) => `\`${read.path}\``);
+                const paths = [...new Set(row.answerReads.reads.map((read) => `\`${read.path.replace(/[|`\s]+/g, " ")}\``))];
                 lines.push(`| ${row.task} ${row.variant} ${row.trial} | ${row.passed ? "pass" : "fail"} | ${paths.slice(0, 5).join(", ")}${paths.length > 5 ? ` and ${paths.length - 5} more` : ""} |`);
               }
             }
