@@ -16,7 +16,7 @@ export const tasks = [
   {
     id: "profile", version: "profile-bio-persistence-v2", title: "Profile bio persistence", suite: "regression", timeoutSeconds: 180, sourceVisible: true,
     description: "Broken: save loses the bio after reload. Fixed: the saved bio persists.",
-    source: fixtureSource, grade, runReference, screenshot: "after-reload.png", referenceFile: "reference.ts", graderFile: "grade.ts", graderExport: "grade", graderDependencies: [],
+    source: fixtureSource, grade, runReference, screenshot: "after-reload.png",
     instructions: `Requirement: a bio saved with the Save button is still shown after a full page reload.
 Scope: the Bio field only.
 Wait for #bio[data-loaded="true"] before reading/filling, and for the Saved status after saving.
@@ -30,7 +30,7 @@ Required artifacts:
     id: "calculation", version: "match-score-calculation-v2", title: "Match score calculation", suite: "regression", timeoutSeconds: 180, sourceVisible: true,
     description: "Broken: text requirements silently yield incorrect scores. Fixed: list and text formats follow the same formula.",
     source: calculationSource, grade: gradeCalculation, runReference: runCalculationReference,
-    screenshot: "after-calculation.png", referenceFile: "calculation-reference.ts", graderFile: "calculation-grade.ts", graderExport: "gradeCalculation", graderDependencies: [],
+    screenshot: "after-calculation.png",
     instructions: `Requirement: the displayed match score must equal matching requirements / 3 × 100, rounded to the nearest integer, for the job requirements Python, SQL, Docker.
 Match whole skill names ignoring case and surrounding spaces; ignore extra and duplicate candidate skills. The List and Text formats follow the same rule.
 Scope: the match score only.
@@ -44,7 +44,7 @@ Required artifacts:
     id: "discovery", version: "expenses-discovery-v1", title: "Find the defects in an expenses app", suite: "capability", timeoutSeconds: 600, sourceVisible: false,
     description: "Broken: five of the eight requirements are not met. Fixed: all eight are met. The agent gets the URL and the requirements, not the source.",
     source: discoverySource, grade: gradeDiscovery, runReference: runDiscoveryReference,
-    screenshot: "evidence.png", referenceFile: "discovery-reference.ts", graderFile: "discovery-grade.ts", graderExport: "gradeDiscovery", graderDependencies: ["discovery-fixture.ts"],
+    screenshot: "evidence.png",
     instructions: `Test the whole app against these requirements:
 ${REQUIREMENTS}
 A new app starts with 12 expenses. Test every requirement through the browser with inputs you choose, including limits and unusual but valid data. The app may meet all of the requirements or none of them.

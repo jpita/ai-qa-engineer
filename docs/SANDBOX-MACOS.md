@@ -10,9 +10,6 @@ macOS only — the mechanism is `sandbox-exec`. Linux equivalents at the bottom.
 | --- | --- |
 | `scripts/run-agent.sh` | Uses this macOS sandbox by default; `NO_SANDBOX=1` disables it. |
 | `npm run eval:run` | Fresh trial folders and app state, with the launching user's host permissions. It does not invoke this sandbox. |
-| `npm run harbor:compare` | Fresh Docker containers, with an unprivileged agent and a separate root-owned app/event log. It does not use `sandbox-exec`. |
-
-For the container workflow, see [Harbor setup and authentication](HARBOR.md). Its wrapper passes the selected provider credentials into the temporary environment; it does not mount your home directory. Container isolation does not make the grader tamper-proof—see the [evaluation limits](EVALS.md#limits).
 
 ## Why
 

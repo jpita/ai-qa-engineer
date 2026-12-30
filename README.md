@@ -201,9 +201,8 @@ evidence. This checks the evaluation tools; it does not measure an AI model.
 | Goal | Guide |
 | --- | --- |
 | Evaluate an installed agent CLI | [Local evaluation setup and scoring](docs/EVALS.md) |
-| Compare Claude Code and Codex in separate Docker containers | [Harbor setup and authentication](docs/HARBOR.md) |
 | Score a full QA pass against known bugs | [Conduit scoring](docs/EVALS.md#score-a-full-qa-pass-on-conduit) |
-| Inspect scores, evidence, and timings | [Local reports](docs/EVALS.md#timings-in-the-report) or [Harbor's results viewer](docs/HARBOR.md#results-and-timing) |
+| Inspect scores, evidence, and timings | [Local reports](docs/EVALS.md#timings-in-the-report) |
 
 Each task runs three times by default, and the report shows how often all three
 attempts pass. The tasks do not score report quality or the generated test code.
@@ -214,7 +213,6 @@ attempts pass. The tasks do not score report quality or the generated test code.
 - [Run it unattended](docs/QUICKSTART.md#run-it-unattended): CI jobs and Claude scheduled tasks.
 - [QA skill](SKILL.md): testing instructions and report requirements.
 - [Evaluation guide](docs/EVALS.md): local agent assessments and evidence checks.
-- [Harbor guide](docs/HARBOR.md): container setup, authentication, and comparisons.
 - [Sandbox guide](docs/SANDBOX-MACOS.md): restricting local file access on macOS.
 
 ## License
