@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { z } from "zod";
-import { FindingsSchema, RouteCoverageSchema, type Finding } from "../types.js";
+import { FindingSchema, RouteCoverageSchema, type Finding } from "../types.js";
 import { KNOWN_BUGS, ROUTES } from "./conduit-known.js";
 
 export function matchKnownBugs(finding: Finding): string[] {
@@ -13,12 +13,14 @@ export function matchKnownBugs(finding: Finding): string[] {
   return KNOWN_BUGS.filter(bug => bug.where.test(where) && bug.subject.test(finding.title) && bug.what.every(pattern => pattern.test(what))).map(bug => bug.id);
 }
 
+const ListSchema = z.object({ findings: z.array(z.unknown()) });
 const ResultsSchema = z.array(z.object({ caseId: z.string(), status: z.string() }));
 const AuditSchema = z.object({ features: z.object({ tested: z.number(), total: z.number(), complete: z.boolean() }) });
 const normalize = (route: string) => route.trim().replace(/\?.*$/, "").replace(/:\w+|\{\w+\}|\[\w+\]/g, ":id").replace(/\/$/, "").toLowerCase();
 
 export function gradeConduit(files: { findings: unknown; coverage?: unknown; results?: unknown; audit?: unknown }) {
-  const { findings } = FindingsSchema.parse(files.findings);
+  const parsed = ListSchema.parse(files.findings).findings.map(finding => FindingSchema.safeParse(finding));
+  const findings = parsed.flatMap(finding => finding.success ? [finding.data] : []);
   const matches = findings.map(finding => ({ finding, bugs: matchKnownBugs(finding) }));
   const found = new Set(matches.flatMap(match => match.bugs));
   const required = KNOWN_BUGS.filter(bug => !bug.optional);
@@ -37,6 +39,8 @@ export function gradeConduit(files: { findings: unknown; coverage?: unknown; res
     matched: matches.filter(match => match.bugs.length).map(match => ({ title: match.finding.title, bugs: match.bugs })),
     // Not on the list: a new bug, a false alarm or wording the patterns do not know. A person decides.
     review: matches.filter(match => !match.bugs.length).map(match => match.finding.title),
+    // A finding in a wrong format is not scored. The other findings keep their score.
+    malformed: parsed.length - findings.length,
     // Found bugs that also have a regression test that fails because of them.
     foundWithFailingTest: results.success ? foundRequired.filter(bug => automated.has(bug.id)).map(bug => bug.id) : null,
     routes: { tested: ROUTES.filter(route => tested.has(normalize(route))).length, total: ROUTES.length, missing: ROUTES.filter(route => !tested.has(normalize(route))) },
@@ -57,7 +61,8 @@ export function toMarkdown(score: ReturnType<typeof gradeConduit>): string {
     `- Findings matched to a known bug: ${score.matched.length}`,
     ...score.matched.map(({ title, bugs }) => `  - ${bugs.join(", ")}: ${line(title)}`),
     `- Findings to review by hand: ${score.review.length}`,
-    ...score.review.map(title => `  - ${line(title)}`)].join("\n");
+    ...score.review.map(title => `  - ${line(title)}`),
+    ...(score.malformed ? [`- Findings in a wrong format, not scored: ${score.malformed}`] : [])].join("\n");
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

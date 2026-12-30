@@ -79,6 +79,14 @@ describe("Conduit scoring", () => {
     expect(score.review).toEqual([]);
     expect(score.routes.missing).toEqual([]);
   });
+  it("keeps the score when one finding has a wrong format", () => {
+    const good = make("GET /api/articles", "limit=abc returns 500", "SQL error");
+    const score = gradeConduit({ findings: { findings: [good, { ...good, severity: "critical" }, { title: "No other field" }] } });
+    expect(score.found).toEqual(["bad-limit"]);
+    expect(score.malformed).toBe(2);
+    expect(toMarkdown(score)).toContain("- Findings in a wrong format, not scored: 2");
+    expect(toMarkdown(gradeConduit({ findings: { findings: [good] } }))).not.toContain("wrong format");
+  });
   it("rejects a run without findings", () => {
     expect(() => gradeConduit({ findings: undefined })).toThrow();
   });
