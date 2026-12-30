@@ -151,6 +151,8 @@ This check proves that a finding quotes its own test. It does not prove that the
 Known limits:
 
 - A `0` anywhere in the finding satisfies R2.
+- A value can match by chance. The word `two` in "two decimals" counts as the number 2. A lost title that is a whole word of the deleted title, such as `Test` in `Test 2`, matches there.
+- A number directly after letters, such as `EUR667.54`, is not read. A list without spaces, such as `0,5,10`, is not read as three numbers.
 - A paging finding that gives only the count on each page is not accepted.
 - A delete finding that gives only the number of expenses before and after is not accepted. It needs the title of the other expense.
 - A mark proves that the browser sent the request. It does not prove that the agent read the result. A page load after any change marks R8, and a search that leaves out an expense marks R5.
@@ -163,7 +165,7 @@ A trial passes or fails as a whole, and `grade.json` also lists the defects foun
 
 ### Shared artifact and execution checks
 
-The screenshot must resolve inside the trial directory and contain a PNG signature with more than 100 bytes. The local runner also requires exit code zero within the time limit. It returns nonzero if a regression trial fails, if every agent command fails, or if any trial of the scripted demo fails.
+The screenshot must resolve inside the trial directory and contain a PNG signature with more than 100 bytes. The local runner also requires exit code zero within the time limit. It returns nonzero if a regression trial fails, if every agent command ends with an error, or if any trial of the scripted demo fails. A trial that hits the time limit is not such an error, so a capability run where trials time out returns zero.
 
 ## Did the agent read the answers?
 
@@ -173,7 +175,7 @@ The agent runs on the same disk as the files that hold the answers. After each t
 | --- | --- |
 | `clean` | The log holds tool calls, and none names an answer file. |
 | `read` | At least one tool call names an answer file. |
-| `notChecked` | The check cannot give `clean`: the log holds no tool calls, a line of the log is broken, or the log was cut. |
+| `notChecked` | The check cannot give `clean`: the log holds no tool calls, a line of the log is broken, the log was cut, or the check cannot read a tool call. |
 
 The answer files are these paths of this repo, and all that is below them:
 
@@ -213,6 +215,7 @@ Limits of the check:
 - `clean` is not proof. The check looks at what a tool call names, not at what the tool gave back.
 - `read` shows that a tool call named the file. It does not show that the agent opened it, or what the agent did with it. A note "I did not open" that holds the path is flagged.
 - It misses a search over the whole repo, such as `grep -r` or `find` on the repo folder.
+- It misses a pattern that covers the disk from above the repo, such as `/**`. Source text holds `/**` often, so this pattern counts only when a later part names a part of an answer path, as in `/**/EVALS.md`.
 - It misses a path that a script builds while it runs, and a relative path inside a script.
 - It misses a path that the shell builds: the output of another command, a variable that the command does not set, or a `cd` to such a place.
 - It misses the repo under another name, such as a symlink to it.
@@ -259,7 +262,8 @@ It prints a summary and writes `conduit-score.json` with:
 - the found bugs that also have a failing regression test;
 - the backend routes tested, out of 19, and the feature numbers from the coverage audit;
 - which finding matched which known bug, so you can check the credit;
-- the findings that match no known bug, for a person to review. Each one is a new bug, a false alarm or a known bug in unusual words.
+- the findings that match no known bug, for a person to review. Each one is a new bug, a false alarm or a known bug in unusual words;
+- the number of findings in a wrong format. They are not scored, and the other findings keep their score.
 
 Two more known bugs are debatable, so missing them does not lower the score. Matching uses word patterns, not a model. Read the matches and the review list before you trust the number. The list applies only to the commit pinned in the workflow.
 
