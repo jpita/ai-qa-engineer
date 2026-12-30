@@ -1,0 +1,122 @@
+import type { Variant } from "./fixture.js";
+
+// Requirements with a seeded defect in the broken app. The others always work,
+// so claiming them is a false alarm.
+export const SEEDED = ["R2", "R3", "R4", "R6", "R7"] as const;
+
+export const REQUIREMENTS = `R1. An expense needs a title. Without one the app shows an error and adds nothing.
+R2. An amount must be greater than 0 and at most 100000, with at most two decimals. Anything else shows an error and adds nothing.
+R3. The list shows the newest expense first, five per page. Next and Previous together reach every expense.
+R4. Search finds every expense whose title contains the text, ignoring upper and lower case.
+R5. The total is the sum of every expense in the app, whatever the search or page.
+R6. Saving a new amount on an expense stores exactly the amount entered and changes no other expense.
+R7. Delete removes only the chosen expense.
+R8. Changes are still there after a page reload.`;
+
+// Entirely synthetic data. The agent gets the URL and the requirements, never this
+// source: reading the code would give the defects away.
+//
+// Each seeded behavior computes the right and the wrong outcome in both variants.
+// When the two differ, the request was able to expose the defect, and the event
+// records that as a probe. The grader uses probes as evidence that the agent
+// really tried the behavior, on the fixed app as well as the broken one.
+export function discoverySource(variant: Variant): string {
+  const html = `<!doctype html><html lang="en"><meta charset="utf-8"><title>Team expenses</title>
+<style>body{font:18px system-ui;max-width:760px;margin:40px auto;padding:24px}label{margin-right:12px}input{padding:6px}button{padding:6px 12px}li{margin:10px 0}li input{width:90px}</style>
+<h1>Team expenses</h1>
+<form id="add" novalidate><label>Title <input id="title"></label><label>Amount <input id="amount" inputmode="decimal"></label><button>Add expense</button></form>
+<form id="find"><label>Search <input id="search"></label><button>Search</button></form>
+<p role="status"></p>
+<ul id="list" aria-label="Expenses"></ul>
+<p><button id="previous" type="button">Previous</button> <span id="page" aria-label="Page"></span> <button id="next" type="button">Next</button></p>
+<p>Total: <output id="total" aria-label="Total"></output></p>
+<script>
+let page=1,search='';
+const $=s=>document.querySelector(s);
+const status=text=>{$('[role=status]').textContent=text};
+const send=(method,path,body)=>fetch(path,{method,headers:{'Content-Type':'application/json'},body:body&&JSON.stringify(body)});
+async function load(){
+ const data=await (await fetch('/api/expenses?page='+page+'&search='+encodeURIComponent(search))).json();
+ page=data.page;
+ $('#list').replaceChildren(...data.items.map(item=>{
+  const row=document.createElement('li');row.dataset.id=item.id;
+  const title=document.createElement('strong');title.textContent=item.title;
+  const amount=document.createElement('input');amount.value=item.amount;amount.setAttribute('aria-label','Amount for '+item.title);
+  const save=document.createElement('button');save.textContent='Save';save.onclick=async()=>{const r=await send('PUT','/api/expenses/'+item.id,{amount:amount.value});await load();status(r.ok?'Saved':(await r.json()).error)};
+  const remove=document.createElement('button');remove.textContent='Delete';remove.onclick=async()=>{await send('DELETE','/api/expenses/'+item.id);await load();status('Deleted')};
+  row.append(title,' ',amount,' ',save,' ',remove);return row;
+ }));
+ $('#page').textContent='Page '+data.page+' of '+data.pages;$('#previous').disabled=data.page<=1;$('#next').disabled=data.page>=data.pages;
+ $('#total').textContent=data.total;document.body.dataset.loads=Number(document.body.dataset.loads||0)+1;
+}
+$('#add').onsubmit=async e=>{e.preventDefault();const r=await send('POST','/api/expenses',{title:$('#title').value,amount:$('#amount').value});
+ if(r.ok){page=1;$('#title').value='';$('#amount').value=''}await load();status(r.ok?'Added':(await r.json()).error)};
+$('#find').onsubmit=async e=>{e.preventDefault();search=$('#search').value;page=1;await load();status('Search done')};
+$('#previous').onclick=async()=>{page--;await load();status('')};
+$('#next').onclick=async()=>{page++;await load();status('')};
+load();
+</script></html>`;
+  return `import { createServer } from 'node:http';
+const broken=${variant === "broken"};
+const html=${JSON.stringify(html)};
+const seed=[['Taxi','18.40'],['Hotel Lisbon','212.00'],['Team lunch','64.75'],['Printer paper','12.30'],['Train to Porto','31.50'],['Taxi','22.10'],['Conference ticket','149.00'],['Coffee beans','16.80'],['USB cable','9.99'],['Parking','7.50'],['Client dinner','88.20'],['Monitor stand','35.00']];
+const invalid='Enter an amount greater than 0 and at most 100000, with at most two decimals';
+// Above the limit a number no longer holds every cent, so the fixed app would store a wrong amount.
+const cents=text=>{const value=/^\\d+(\\.\\d{1,2})?$/.test(String(text).trim())?Math.round(Number(text)*100):NaN;return value<=10000000?value:NaN};
+const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+export function start(record=()=>{}) {
+ let id=0;
+ let expenses=seed.map(([title,amount])=>({id:++id,title,cents:cents(amount)}));
+ return createServer(async (req,res)=>{
+  const url=new URL(req.url,'http://localhost');
+  const path=url.pathname;
+  const browser=!!req.headers['sec-fetch-mode'];
+  const send=(status,data,type='application/json')=>{res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-store'});res.end(data)};
+  const json=(status,data)=>send(status,JSON.stringify(data));
+  const probes=[];
+  const log=()=>record({method:req.method,path,browser,probes});
+  // Serve the wrong outcome only on the broken app; note when the input tells them apart.
+  const pick=(requirement,right,wrong)=>{if(!same(right,wrong))probes.push(requirement);return broken?wrong:right};
+  const read=async()=>{let raw='';for await(const chunk of req)raw+=chunk;try{const body=JSON.parse(raw);return body&&typeof body==='object'?body:{}}catch{return {}}};
+  const show=e=>({id:e.id,title:e.title,amount:(e.cents/100).toFixed(2)});
+  if(req.method==='GET'&&path==='/'){log();return send(200,html,'text/html')}
+  if(req.method==='GET'&&path==='/api/expenses'){
+   const search=url.searchParams.get('search')??'';
+   const newest=[...expenses].reverse();
+   const found=pick('R4',newest.filter(e=>e.title.toLowerCase().includes(search.toLowerCase())),newest.filter(e=>e.title.includes(search)));
+   const pages=Math.max(1,Math.ceil(found.length/5));
+   const page=Math.min(pages,Math.max(1,Number.parseInt(url.searchParams.get('page')??'1')||1));
+   const first=(page-1)*5;
+   const items=pick('R3',found.slice(first,first+5),found.slice(page>1?first+1:first,first+(page>1?6:5)));
+   log();
+   return json(200,{items:items.map(show),page,pages,total:(expenses.reduce((sum,e)=>sum+e.cents,0)/100).toFixed(2)});
+  }
+  if(req.method==='POST'&&path==='/api/expenses'){
+   const body=await read();
+   const title=String(body.title??'').trim();
+   const amount=cents(body.amount??'');
+   if(!title){log();return json(400,{error:'Enter a title'})}
+   const accepted=pick('R2',amount>0,amount>=0);
+   log();
+   if(!accepted)return json(400,{error:invalid});
+   expenses.push({id:++id,title,cents:amount});
+   return json(201,{ok:true});
+  }
+  const target=expenses.find(e=>path==='/api/expenses/'+e.id);
+  if(target&&req.method==='PUT'){
+   const amount=cents((await read()).amount??'');
+   if(!(amount>0)){log();return json(400,{error:invalid})}
+   target.cents=pick('R6',amount,Math.max(100,Math.floor(amount/100)*100));
+   log();
+   return json(200,show(target));
+  }
+  if(target&&req.method==='DELETE'){
+   expenses=pick('R7',expenses.filter(e=>e!==target),expenses.filter(e=>e.title!==target.title));
+   log();
+   return json(200,{ok:true});
+  }
+  json(404,{error:'Not found'});
+ });
+}
+`;
+}

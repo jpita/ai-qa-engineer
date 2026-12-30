@@ -12,18 +12,12 @@
     "lint-specs": "tsx scripts/lint-specs.ts",
     "report": "tsx scripts/report.ts",
     "validate": "tsx scripts/validate.ts",
-    "app:up": "docker compose up -d --wait",
-    "app:down": "docker compose down -v",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "eval:demo": "tsx scripts/evals/run.ts --demo",
     "eval:run": "tsx scripts/evals/run.ts",
-    "bug-report": "tsx scripts/bug-report.ts",
-    "harbor:prepare": "tsx scripts/evals/harbor-prepare.ts",
-    "harbor:oracle": "npm run harbor:prepare && harbor run -p \"$PWD/runs/harbor/tasks\" -a oracle -n 1 -o \"$PWD/runs/harbor/jobs\"",
-    "harbor:nop": "npm run harbor:prepare && harbor run -p \"$PWD/runs/harbor/tasks\" -a nop -n 1 -o \"$PWD/runs/harbor/jobs\"",
-    "harbor:view": "harbor view runs/harbor/jobs --port 8080",
-    "harbor:compare": "bash scripts/evals/harbor-compare.sh"
+    "eval:conduit": "tsx scripts/evals/conduit-grade.ts",
+    "bug-report": "tsx scripts/bug-report.ts"
   },
   "engines": {
     "node": ">=20"

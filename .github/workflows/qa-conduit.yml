@@ -101,6 +101,11 @@ jobs:
           fi
           npm run sqlz -- db:seed:all
 
+      # The example report and the eval files list this app's bugs, and the agent can read this folder.
+      - name: Remove the known answers before the agent starts
+        working-directory: ai-qa-engineer
+        run: rm -rf .git README.md docs examples scripts/evals tests
+
       - name: Check that the agent reaches the model and the browser
         working-directory: ai-qa-engineer
         env:
@@ -147,6 +152,24 @@ jobs:
                           changed += 1
           print(f"files with the token removed: {changed}")
           PY
+
+      - name: Check out the scorer
+        if: always()
+        uses: actions/checkout@v4
+        with:
+          path: scorer
+
+      - name: Score the findings against the known bugs
+        if: always()
+        working-directory: scorer
+        run: |
+          set -o pipefail
+          if [ ! -f "$OUT_DIR/findings.json" ]; then
+            echo "No findings.json to score" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          npm ci
+          npm run --silent eval:conduit -- --dir "$OUT_DIR" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Write the job summary
         if: always()

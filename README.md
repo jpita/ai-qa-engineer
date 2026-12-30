@@ -177,11 +177,13 @@ Focused agent evaluations use a smaller [output contract](docs/EVALS.md#trial-ar
 ## Evaluate an agent
 
 The evaluation tools check whether an agent can identify a defect and correctly
-recognize working behavior. Two small apps provide broken and fixed versions of:
+recognize working behavior. Three small apps have a broken and a fixed version:
 
 - **Profile persistence:** saving a bio and checking that it survives a reload.
 - **Calculation correctness:** checking that text and list inputs produce the
   expected match score, including cases where the server returns a successful response.
+- **Defect discovery:** finding five seeded defects in an expenses app from its
+  requirements, without the source or a hint about what is wrong.
 
 A passing assessment requires the correct conclusion, recorded browser activity,
 matching findings, and a screenshot.
@@ -199,11 +201,11 @@ evidence. This checks the evaluation tools; it does not measure an AI model.
 | Goal | Guide |
 | --- | --- |
 | Evaluate an installed agent CLI | [Local evaluation setup and scoring](docs/EVALS.md) |
-| Compare Claude Code and Codex in separate Docker containers | [Harbor setup and authentication](docs/HARBOR.md) |
-| Inspect scores, evidence, and timings | [Local reports](docs/EVALS.md#timings-in-the-report) or [Harbor's results viewer](docs/HARBOR.md#results-and-timing) |
+| Score a full QA pass against known bugs | [Conduit scoring](docs/EVALS.md#score-a-full-qa-pass-on-conduit) |
+| Inspect scores, evidence, and timings | [Local reports](docs/EVALS.md#timings-in-the-report) |
 
-These tasks assess persistence and calculation behavior. They do not score
-full-app coverage, report quality, or generated regression tests.
+Each task runs three times by default, and the report shows how often all three
+attempts pass. The tasks do not score report quality or the generated test code.
 
 ## Documentation
 
@@ -211,7 +213,6 @@ full-app coverage, report quality, or generated regression tests.
 - [Run it unattended](docs/QUICKSTART.md#run-it-unattended): CI jobs and Claude scheduled tasks.
 - [QA skill](SKILL.md): testing instructions and report requirements.
 - [Evaluation guide](docs/EVALS.md): local agent assessments and evidence checks.
-- [Harbor guide](docs/HARBOR.md): container setup, authentication, and comparisons.
 - [Sandbox guide](docs/SANDBOX-MACOS.md): restricting local file access on macOS.
 
 ## License

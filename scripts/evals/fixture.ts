@@ -8,6 +8,7 @@ export interface Event {
   format?: "list" | "text";
   skills?: string;
   score?: number;
+  probes?: string[];
   browser: boolean;
 }
 

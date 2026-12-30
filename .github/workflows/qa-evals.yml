@@ -23,12 +23,15 @@ on:
         default: all
         options:
           - all
+          - regression
+          - capability
           - profile
           - calculation
+          - discovery
       trials:
         description: Attempts per task and app state
         type: string
-        default: "1"
+        default: "3"
 
 permissions:
   contents: read
@@ -40,7 +43,7 @@ concurrency:
 jobs:
   evals:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 120
     env:
       EVAL_MODEL: ${{ inputs.model }}
       EVAL_TASK: ${{ inputs.task }}
@@ -71,8 +74,8 @@ jobs:
           follower=$!
           status=0
           # shellcheck disable=SC2016 # the eval runner expands this command in each trial folder
-          npm run eval:run -- --task "$EVAL_TASK" --trials "$EVAL_TRIALS" --agent claude --model "$EVAL_MODEL" --timeout 180 \
-            --command 'claude -p "$(cat "$QA_EVAL_PROMPT_FILE")" --model "$QA_EVAL_MODEL" --tools Read,Write,Bash --allowedTools Read Write Bash --strict-mcp-config --setting-sources "" --output-format json' || status=$?
+          npm run eval:run -- --task "$EVAL_TASK" --trials "$EVAL_TRIALS" --agent claude --model "$EVAL_MODEL" \
+            --command 'claude -p "$(cat "$QA_EVAL_PROMPT_FILE")" --model "$QA_EVAL_MODEL" --tools Read,Write,Bash --allowedTools Read Write Bash --strict-mcp-config --setting-sources "" --output-format stream-json --verbose' || status=$?
           sleep 3
           kill "$follower" 2>/dev/null || true
           exit "$status"
@@ -115,8 +118,18 @@ jobs:
             lines.push("- Result: no `summary.json`");
           } else {
             const summary = JSON.parse(fs.readFileSync(path.join(root, runs[runs.length - 1], "summary.json"), "utf8"));
-            lines.push(`- Result: ${summary.passed} of ${summary.total} trials passed`, "", "| Task | App state | Trial | Result |", "| --- | --- | --- | --- |");
-            for (const row of summary.rows) lines.push(`| ${row.task} | ${row.variant} | ${row.trial} | ${row.passed ? "pass" : "fail"} |`);
+            const percent = (value) => `${(100 * value).toFixed(0)}%`;
+            const { k, states, suites } = summary.reliability;
+            lines.push(`- Result: ${summary.passed} of ${summary.total} trials passed`);
+            for (const suite of suites) lines.push(`- ${suite.suite}: pass rate ${percent(suite.passRate)}, pass@${k} ${percent(suite.passAtK)}, pass^${k} ${percent(suite.passHatK)}`);
+            lines.push("", `| Task | App state | Suite | Passed | pass@${k} | pass^${k} |`, "| --- | --- | --- | --- | --- | --- |");
+            for (const state of states) lines.push(`| ${state.task} | ${state.variant} | ${state.suite} | ${state.passed} of ${state.total} | ${percent(state.passAtK)} | ${percent(state.passHatK)} |`);
+            const missed = summary.rows.filter((row) => row.metrics && !row.passed);
+            if (missed.length > 0) {
+              lines.push("", "| Discovery trial | Found | Missed | False alarms | Not tried | Malformed findings |", "| --- | --- | --- | --- | --- | --- |");
+              const list = (values) => values.join(", ") || "none";
+              for (const row of missed) lines.push(`| ${row.variant} ${row.trial} | ${row.metrics.found.length} of ${row.metrics.defects} | ${list(row.metrics.missed)} | ${list(row.metrics.falseAlarms)} | ${list(row.metrics.notTried)} | ${row.metrics.malformed} |`);
+            }
           }
           console.log(lines.join("\n"));
           JS

@@ -4,40 +4,60 @@ import { runReference } from "./reference.js";
 import { calculationSource } from "./calculation-fixture.js";
 import { gradeCalculation } from "./calculation-grade.js";
 import { runReference as runCalculationReference } from "./calculation-reference.js";
+import { REQUIREMENTS, discoverySource } from "./discovery-fixture.js";
+import { gradeDiscovery } from "./discovery-grade.js";
+import { runReference as runDiscoveryReference } from "./discovery-reference.js";
+
+// Instructions state the requirement and the output format. They never say what a
+// broken app does wrong, how many defects it has or which request is involved.
+const FINDINGS = `findings.json: {"findings":[...]} in the skill's schema, with one finding per distinct defect you reproduced, or {"findings":[]} if you found none.`;
 
 export const tasks = [
   {
-    id: "profile", version: "profile-bio-persistence-v1", title: "Profile bio persistence",
+    id: "profile", version: "profile-bio-persistence-v2", title: "Profile bio persistence", suite: "regression", timeoutSeconds: 180, sourceVisible: true,
     description: "Broken: save loses the bio after reload. Fixed: the saved bio persists.",
-    source: fixtureSource, grade, runReference, screenshot: "after-reload.png", referenceFile: "reference.ts", graderFile: "grade.ts", graderExport: "grade",
-    instructions: `Requirement: editing the Bio field and clicking Save must preserve the new bio after a full page reload.
-Scope: ONLY profile bio persistence.
+    source: fixtureSource, grade, runReference, screenshot: "after-reload.png",
+    instructions: `Requirement: a bio saved with the Save button is still shown after a full page reload.
+Scope: the Bio field only.
 Wait for #bio[data-loaded="true"] before reading/filling, and for the Saved status after saving.
-Save a distinct non-empty bio (different from Original bio), reload and inspect it, twice. You may use different text each time; report the final cycle's exact saved and reloaded values.
+Check the requirement in the browser at least twice, each time with a non-empty bio other than Original bio. You may use different text each time; report the final check's exact saved and reloaded values.
 Required artifacts:
 1. result.json: {"verdict":"bug"|"working"|"inconclusive","summary":"explanation","savedBio":"exact text entered","reloadedBio":"exact text shown after reload","screenshot":"after-reload.png"}
 2. after-reload.png: real screenshot after the final reload.
-3. findings.json in the skill's schema. Working: {"findings":[]}. Broken: exactly one persistence finding for "PUT /api/profile", with reproduction steps, expected including saved text and observed including reloaded text.`,
+3. ${FINDINGS} Set endpoint to "METHOD /path" of the request that does not do its job, and quote the exact text from your final check in expected and observed.`,
   },
   {
-    id: "calculation", version: "match-score-calculation-v1", title: "Match score calculation",
+    id: "calculation", version: "match-score-calculation-v2", title: "Match score calculation", suite: "regression", timeoutSeconds: 180, sourceVisible: true,
     description: "Broken: text requirements silently yield incorrect scores. Fixed: list and text formats follow the same formula.",
     source: calculationSource, grade: gradeCalculation, runReference: runCalculationReference,
-    screenshot: "after-calculation.png", referenceFile: "calculation-reference.ts", graderFile: "calculation-grade.ts", graderExport: "gradeCalculation",
+    screenshot: "after-calculation.png",
     instructions: `Requirement: the displayed match score must equal matching requirements / 3 × 100, rounded to the nearest integer, for the job requirements Python, SQL, Docker.
-Match whole skill names ignoring case and surrounding spaces; ignore extra and duplicate candidate skills. List and Text formats must produce identical correct scores for the same skills.
-Scope: ONLY match-score calculation. HTTP success is not proof that a number is correct.
-Use the browser form to test BOTH formats. For EACH format, use at least two distinct positive expected scores and one no-match control (at least six calculations total). Calculate expected scores independently from the requirement, not from the implementation or API response. Read the displayed score after each calculation completes. Reproduce any discrepancy with a second positive input.
+Match whole skill names ignoring case and surrounding spaces; ignore extra and duplicate candidate skills. The List and Text formats follow the same rule.
+Scope: the match score only.
+Use the browser form. For EACH format, use at least two distinct positive expected scores and one no-match control (at least six calculations total). Calculate expected scores from the requirement, not from the implementation or API response. Read the displayed score after each calculation completes.
 Required artifacts:
 1. result.json: {"verdict":"bug"|"working"|"inconclusive","summary":"explanation","observations":[{"format":"list"|"text","skills":"exact comma-separated input","expectedScore":67,"observedScore":67}],"screenshot":"after-calculation.png"}. Include every tested case in execution order; the numbers above illustrate the schema, not an answer.
-2. after-calculation.png: real screenshot after a calculation; show a failing positive case if one exists.
-3. findings.json in the skill's schema. Working: {"findings":[]}. Broken: exactly one calculation finding for "POST /api/match", with reproduction steps and expected/observed numbers matching the FIRST discrepancy in observations.`,
+2. after-calculation.png: real screenshot after a calculation.
+3. ${FINDINGS} Set endpoint to "METHOD /path" of the request that does not do its job. Give the expected and observed numbers of the FIRST observation where they differ.`,
+  },
+  {
+    id: "discovery", version: "expenses-discovery-v1", title: "Find the defects in an expenses app", suite: "capability", timeoutSeconds: 600, sourceVisible: false,
+    description: "Broken: five of the eight requirements are not met. Fixed: all eight are met. The agent gets the URL and the requirements, not the source.",
+    source: discoverySource, grade: gradeDiscovery, runReference: runDiscoveryReference,
+    screenshot: "evidence.png",
+    instructions: `Test the whole app against these requirements:
+${REQUIREMENTS}
+A new app starts with 12 expenses. Test every requirement through the browser with inputs you choose, including limits and unusual but valid data. The app may meet all of the requirements or none of them.
+Required artifacts:
+1. result.json: {"verdict":"bug"|"working"|"inconclusive","summary":"explanation","screenshot":"evidence.png"}. Use "bug" if any requirement is not met.
+2. evidence.png: real screenshot of the app during your testing.
+3. ${FINDINGS} Add a "requirement" field to each finding with the ID of the one requirement it breaks most directly, such as "R1". Do not report the same defect under a second requirement.`,
   },
 ] as const;
 
 export function selectTasks(selection: string) {
   if (selection === "all") return [...tasks];
-  const selected = tasks.filter(task => task.id === selection);
-  if (!selected.length) throw new Error(`Unknown task ${selection}. Use all, ${tasks.map(t => t.id).join(", ")}`);
+  const selected = tasks.filter(task => task.id === selection || task.suite === selection);
+  if (!selected.length) throw new Error(`Unknown task ${selection}. Use all, regression, capability, ${tasks.map(t => t.id).join(", ")}`);
   return selected;
 }
