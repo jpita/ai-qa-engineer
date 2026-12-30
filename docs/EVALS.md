@@ -173,20 +173,30 @@ The agent runs on the same disk as the files that hold the answers. After each t
 | --- | --- |
 | `clean` | The log holds tool calls, and none names an answer file. |
 | `read` | At least one tool call names an answer file. |
-| `notChecked` | The log holds no tool calls, or the log was cut and no read was found. |
+| `notChecked` | The check cannot give `clean`: the log holds no tool calls, a line of the log is broken, or the log was cut. |
 
-A tool call names an answer file when its input holds one of these:
+The answer files are these paths of this repo, and all that is below them:
 
-| Group | Text that counts |
+| Group | Path in this repo |
 | --- | --- |
-| `evalCode` | `scripts/evals`, the `tests` folder of this repo, `tests/eval` |
-| `earlierRuns` | `runs/evals`, the `runs` folder of this repo |
-| `evalDocs` | `docs/EVALS.md`, the `README.md` of this repo |
+| `evalCode` | `scripts/evals`, `tests` |
+| `earlierRuns` | `runs` |
+| `evalDocs` | `docs/EVALS.md`, `README.md` |
 
-- A path in `node_modules` does not count. The prompt tells the agent to import Playwright from there.
-- Other files of this repo, such as `SKILL.md` and `package.json`, do not count.
-- A script that the agent writes counts, when the path of an answer file is written in it.
-- Letter case does not matter.
+A tool call names an answer file when one of these gives such a path:
+
+- A path field of the call, such as `file_path`, or the `path` of a search together with its pattern.
+- A word of a shell command. The check follows `cd`, `-C`, `~`, `$HOME` and the variables that the command sets. It resolves `..`, `.` and `//`.
+- A pattern that reaches an answer file, such as `scripts/e*/tasks.ts`, `*`, `**` or `{README.md,docs/EVALS.md}`.
+- Any text of the call that holds the full path. This includes a script or a note that the agent writes.
+
+These do not count:
+
+- A file in the trial folder, such as `tests/eval.spec.mjs` that the agent makes there.
+- Other files of this repo, such as `SKILL.md`, `package.json` and `node_modules`.
+- A URL.
+
+Letter case does not matter.
 
 The flag does not change the result of a trial or the exit code of the runner. It is there for the person who reads the score.
 
@@ -201,9 +211,14 @@ The check reads the log format of Claude Code with `--output-format stream-json 
 Limits of the check:
 
 - `clean` is not proof. The check looks at what a tool call names, not at what the tool gave back.
-- It misses a path that a script builds while it runs.
-- It misses a search over the whole repo, such as `grep -r` on the repo folder.
-- `read` shows that a tool call named the file. It does not show what the agent did with it.
+- `read` shows that a tool call named the file. It does not show that the agent opened it, or what the agent did with it. A note "I did not open" that holds the path is flagged.
+- It misses a search over the whole repo, such as `grep -r` or `find` on the repo folder.
+- It misses a path that a script builds while it runs, and a relative path inside a script.
+- It misses a path that the shell builds: the output of another command, a variable that the command does not set, or a `cd` to such a place.
+- It misses the repo under another name, such as a symlink to it.
+- It reads a shell command word by word. It does not run it. The text of a script inside a command can look like a `cd`.
+- It does not carry a `cd` from one shell call to the next.
+- Error output that lands inside a line of the log breaks that line. The trial is then `notChecked`, not `clean`.
 
 ## Comparing agents
 
