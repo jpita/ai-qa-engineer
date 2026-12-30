@@ -56,7 +56,7 @@ npm run eval:run -- \
   --command 'claude -p "$(cat "$QA_EVAL_PROMPT_FILE")" --model "$QA_EVAL_MODEL" --tools Read,Write,Bash --allowedTools Read Write Bash --strict-mcp-config --setting-sources "" --no-session-persistence --output-format stream-json --verbose'
 ```
 
-`stream-json` with `--verbose` puts every message and tool call in `agent.log`. Plain `json` keeps only the final result, so a failed trial cannot be explained later. Read the transcripts of failed trials before you blame the agent: a correct answer can fail because of a grader mistake.
+`stream-json` with `--verbose` puts every message and tool call in `agent.log`. Plain `json` keeps only the final result, so a failed trial cannot be explained later, and the [answer-read check](#did-the-agent-read-the-answers) cannot run. Read the transcripts of failed trials before you blame the agent: a correct answer can fail because of a grader mistake.
 
 The example uses an explicit Claude model ID; it is not a recommendation that this model is best. Change `--model` explicitly to compare another model. This command uses your authenticated CLI and model quota. The agent runs with your local permissions; fresh folders isolate trial state, **not host access**.
 
@@ -91,7 +91,7 @@ Each agent writes `result.json`, `findings.json` and a screenshot in its working
 
 Focused instructions override the full-site skill: the agent does not need a full test plan, route-coverage file, HTML bug report or regression suite.
 
-The local runner stores `app.mjs`, `prompt.txt`, agent artifacts, `server-events.json` and `grade.json` under `<task>/<attempt>-<state>/`. Real CLI runs also include `agent.log`. The parent contains `summary.json` and `report.html`; keep the whole folder when sharing reports because evidence links are relative.
+The local runner stores `app.mjs`, `prompt.txt`, agent artifacts, `server-events.json` and `grade.json` under `<task>/<attempt>-<state>/`. Real CLI runs also include `agent.log`, and their `grade.json` holds `answerReads`. The parent contains `summary.json` and `report.html`; keep the whole folder when sharing reports because evidence links are relative.
 
 ## What earns a pass?
 
@@ -151,19 +151,77 @@ This check proves that a finding quotes its own test. It does not prove that the
 Known limits:
 
 - A `0` anywhere in the finding satisfies R2.
+- A value can match by chance. The word `two` in "two decimals" counts as the number 2. A lost title that is a whole word of the deleted title, such as `Test` in `Test 2`, matches there.
+- A number directly after letters, such as `EUR667.54`, is not read. A list without spaces, such as `0,5,10`, is not read as three numbers.
 - A paging finding that gives only the count on each page is not accepted.
 - A delete finding that gives only the number of expenses before and after is not accepted. It needs the title of the other expense.
 - A mark proves that the browser sent the request. It does not prove that the agent read the result. A page load after any change marks R8, and a search that leaves out an expense marks R5.
 - Only a page load from a browser is a reload. A page load from another client changes nothing in the app and marks nothing.
 - With the search defect and the total defect both on, the total after a search is the sum of every expense whose title holds the text in any case. The list can then show fewer rows than the total covers.
 - The R3 mark comes from the full search result, so it is the same with the search defect on or off. With the search defect on, such a request can show no paging defect. It then records no values, and a paging finding must cite another request.
-- The agent runs with the permissions of the host, so it can learn which defects are on. A `--seed` value shows in the process list, this file lists the sets of seed 1, and `runs/evals` holds the grades of earlier trials. The workflow keeps the seed out of the agent's environment. No check finds an agent that reads them.
+- The agent runs with the permissions of the host, so it can learn which defects are on. A `--seed` value shows in the process list, this file lists the sets of seed 1, and `runs/evals` holds the grades of earlier trials. The workflow keeps the seed out of the agent's environment. The [answer-read check](#did-the-agent-read-the-answers) flags a tool call that names this file or `runs/evals`. It does not see the process list.
 
 A trial passes or fails as a whole, and `grade.json` also lists the defects found and missed, the defects reported without those values (`notCited`), the false alarms, the behaviors the agent never tried and the number of findings in a wrong format. A finding in a wrong format fails the trial, but the other findings still count in these numbers. Use those numbers to see progress before the first full pass.
 
 ### Shared artifact and execution checks
 
-The screenshot must resolve inside the trial directory and contain a PNG signature with more than 100 bytes. The local runner also requires exit code zero within the time limit. It returns nonzero if a regression trial fails, if every agent command fails, or if any trial of the scripted demo fails.
+The screenshot must resolve inside the trial directory and contain a PNG signature with more than 100 bytes. The local runner also requires exit code zero within the time limit. It returns nonzero if a regression trial fails, if every agent command ends with an error, or if any trial of the scripted demo fails. A trial that hits the time limit is not such an error, so a capability run where trials time out returns zero.
+
+## Did the agent read the answers?
+
+The agent runs on the same disk as the files that hold the answers. After each trial of a real agent, the runner reads the tool calls in `agent.log` and looks for those files.
+
+| Status | Meaning |
+| --- | --- |
+| `clean` | The log holds tool calls, and none names an answer file. |
+| `read` | At least one tool call names an answer file. |
+| `notChecked` | The check cannot give `clean`: the log holds no tool calls, a line of the log is broken, the log was cut, or the check cannot read a tool call. |
+
+The answer files are these paths of this repo, and all that is below them:
+
+| Group | Path in this repo |
+| --- | --- |
+| `evalCode` | `scripts/evals`, `tests` |
+| `earlierRuns` | `runs` |
+| `evalDocs` | `docs/EVALS.md`, `README.md` |
+
+A tool call names an answer file when one of these gives such a path:
+
+- A path field of the call, such as `file_path`, or the `path` of a search together with its pattern.
+- A word of a shell command. The check follows `cd`, `-C`, `~`, `$HOME` and the variables that the command sets. It resolves `..`, `.` and `//`.
+- A pattern that reaches an answer file, such as `scripts/e*/tasks.ts`, `*`, `**` or `{README.md,docs/EVALS.md}`.
+- Any text of the call that holds the full path. This includes a script or a note that the agent writes.
+
+These do not count:
+
+- A file in the trial folder, such as `tests/eval.spec.mjs` that the agent makes there.
+- Other files of this repo, such as `SKILL.md`, `package.json` and `node_modules`.
+- A URL.
+
+Letter case does not matter.
+
+The flag does not change the result of a trial or the exit code of the runner. It is there for the person who reads the score.
+
+- `grade.json` holds `answerReads`: the `status`, and for each file its `group`, its `path` and the `tool` that named it.
+- `summary.json` holds the number of trials with each status, as `answerReads`.
+- `report.html` shows the three numbers, and a note on each row that is flagged or not checked.
+- The workflow summary shows the three numbers, and one table row for each flagged trial.
+- The scripted demo has no agent, so its output holds none of this.
+
+The check reads the log format of Claude Code with `--output-format stream-json --verbose`. A log in any other format gives `notChecked`.
+
+Limits of the check:
+
+- `clean` is not proof. The check looks at what a tool call names, not at what the tool gave back.
+- `read` shows that a tool call named the file. It does not show that the agent opened it, or what the agent did with it. A note "I did not open" that holds the path is flagged.
+- It misses a search over the whole repo, such as `grep -r` or `find` on the repo folder.
+- It misses a pattern that covers the disk from above the repo, such as `/**`. Source text holds `/**` often, so this pattern counts only when a later part names a part of an answer path, as in `/**/EVALS.md`.
+- It misses a path that a script builds while it runs, and a relative path inside a script.
+- It misses a path that the shell builds: the output of another command, a variable that the command does not set, or a `cd` to such a place.
+- It misses the repo under another name, such as a symlink to it.
+- It reads a shell command word by word. It does not run it. The text of a script inside a command can look like a `cd`.
+- It does not carry a `cd` from one shell call to the next.
+- Error output that lands inside a line of the log breaks that line. The trial is then `notChecked`, not `clean`.
 
 ## Comparing agents
 
@@ -180,7 +238,7 @@ The broken `discovery` trials do not have the same defects on. There, pass@3 mea
 
 With one attempt on a single task, scores are 0%, 50%, or 100%. Always reporting a bug can score at most 50%; a correct guess without browser evidence scores zero.
 
-The default is three fresh attempts per task and state (18 trials with all tasks, six with one). The local runner alternates broken/fixed order across attempts. Keep the skill, evaluator and fixture hashes, seed, number of trials, browser version, tools, timeout and permissions constant. The broken `discovery` trials differ in which defects are on, so compare the same trial numbers with the same seed. Record CLI versions and reasoning settings alongside each comparison. The summary records those hashes, the seed, browser version, model labels, command, repo commit, dirty-worktree flag, time limit, durations and checks. Model labels are operator-supplied: confirm the actual provider identity in `agent.log` and reject silent fallbacks. Token/cost normalization is not implemented yet.
+The default is three fresh attempts per task and state (18 trials with all tasks, six with one). The local runner alternates broken/fixed order across attempts. Read the [answer-read numbers](#did-the-agent-read-the-answers) before you trust a score. Keep the skill, evaluator and fixture hashes, seed, number of trials, browser version, tools, timeout and permissions constant. The broken `discovery` trials differ in which defects are on, so compare the same trial numbers with the same seed. Record CLI versions and reasoning settings alongside each comparison. The summary records those hashes, the seed, browser version, model labels, command, repo commit, dirty-worktree flag, time limit, durations and checks. Model labels are operator-supplied: confirm the actual provider identity in `agent.log` and reject silent fallbacks. Token/cost normalization is not implemented yet.
 
 Use `byTask` and trial rows to inspect each task separately; an aggregate score can hide a regression. Use separate columns for broken-state detection and fixed-state false alarms, plus overall pass rate and runtime. A higher score here means better performance **on these selected tasks**, not a generally better QA agent. Repeat trials and add diverse scenarios before drawing broader conclusions.
 
@@ -204,7 +262,8 @@ It prints a summary and writes `conduit-score.json` with:
 - the found bugs that also have a failing regression test;
 - the backend routes tested, out of 19, and the feature numbers from the coverage audit;
 - which finding matched which known bug, so you can check the credit;
-- the findings that match no known bug, for a person to review. Each one is a new bug, a false alarm or a known bug in unusual words.
+- the findings that match no known bug, for a person to review. Each one is a new bug, a false alarm or a known bug in unusual words;
+- the number of findings in a wrong format. They are not scored, and the other findings keep their score.
 
 Two more known bugs are debatable, so missing them does not lower the score. Matching uses word patterns, not a model. Read the matches and the review list before you trust the number. The list applies only to the commit pinned in the workflow.
 
@@ -228,6 +287,7 @@ Two more known bugs are debatable, so missing them does not lower the score. Mat
 - `scripts/evals/discovery-reference.ts`: scripted check of every seeded requirement.
 - `scripts/evals/conduit-known.ts`, `conduit-grade.ts`: known Conduit bugs and the full-pass scorer.
 - `scripts/evals/metrics.ts`: pass@k, pass^k and the exit code rule.
+- `scripts/evals/answer-reads.ts`: answer files named by the tool calls in `agent.log`.
 - `scripts/evals/tasks.ts`: shared task selection, instructions and artifact contracts.
 - `scripts/evals/artifacts.ts`: shared file and screenshot checks.
 - `scripts/evals/reference.ts`: deterministic browser tester proving the eval is solvable.
@@ -238,12 +298,13 @@ Two more known bugs are debatable, so missing them does not lower the score. Mat
 - `tests/eval-calculation.test.ts`: silent-error, false-alarm, control and fixture regression tests.
 - `tests/eval-discovery.test.ts`, `tests/eval-discovery-schedule.test.ts`, `tests/eval-conduit.test.ts`, `tests/eval-metrics.test.ts`: discovery fixture and grader, the defect schedule, Conduit matching, reliability numbers.
 - `tests/eval-timing.test.ts`: verifies timing aggregates and absent-group handling.
+- `tests/eval-answer-reads.test.ts`: which tool calls count as a read of the answers.
 
 ## Limits
 
 The screenshot check only checks path containment, byte count and a PNG signature; it does not decode the image or judge what it shows. Report checks establish structured consistency, not prose quality. Inspect screenshot relevance and report clarity manually.
 
-Browser fetch headers identify normal browser activity but are forgeable. Local agents are instructed not to inspect evaluation files, but retain host permissions. The runner is not designed to resist an agent deliberately gaming the grader.
+Browser fetch headers identify normal browser activity but are forgeable. Local agents are instructed not to inspect evaluation files, but retain host permissions. The runner [flags a tool call that names them](#did-the-agent-read-the-answers). It is not designed to resist an agent deliberately gaming the grader.
 
 The tasks evaluate a few focused behaviors of the QA skill. The Conduit score adds a full pass, but on one app and one attempt per run. Neither scores the quality of the HTML report or of the generated test code.
 

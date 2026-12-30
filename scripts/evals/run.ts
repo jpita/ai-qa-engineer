@@ -1,10 +1,11 @@
 import { spawn, execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readFile, cp, rm, writeFile, readdir } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { answerReadNote, countAnswerReads, findAnswerReads, type AnswerReads } from "./answer-reads.js";
 import { startFixture, type Variant } from "./fixture.js";
 import type { grade } from "./grade.js";
 import { parseSeed } from "./discovery-schedule.js";
@@ -75,7 +76,7 @@ async function runCommand(command: string, cwd: string, url: string, timeout: nu
 
 type Execution = { exitCode: number | null; timedOut: boolean; error?: string };
 type Row = Awaited<ReturnType<typeof grade>> & {
-  suite: Suite; metrics?: Record<string, unknown>; timeoutSeconds: number;
+  suite: Suite; metrics?: Record<string, unknown>; answerReads?: AnswerReads; timeoutSeconds: number;
   task: string; directory: string; screenshot: string; trial: number; variant: Variant; execution: Execution; elapsedSeconds: number; agentElapsedSeconds: number; fixtureSha256: string;
 };
 const rows: Row[] = [];
@@ -117,14 +118,16 @@ ${skill}`;
       } catch (error) { execution = { exitCode: null, timedOut: false, error: String(error) }; }
       const agentElapsedSeconds = Number(((performance.now() - agentStarted) / 1000).toFixed(2));
       const grading = await task.grade(variant, fixture.events, work, defects);
+      // A flag for the reader of the report. It never changes the result of the trial.
+      const answerReads = values.demo ? undefined : findAnswerReads(await readFile(join(work, "agent.log"), "utf8").catch(() => ""), { repo, work, home: homedir() });
       const row: Row = { task: task.id, suite: task.suite, timeoutSeconds: timeout, directory, screenshot: task.screenshot, trial, variant, ...grading, passed: grading.passed && execution.exitCode === 0 && !execution.timedOut,
-        execution, agentElapsedSeconds, elapsedSeconds: Number(((performance.now() - started) / 1000).toFixed(2)), fixtureSha256: hash(source) };
+        execution, agentElapsedSeconds, elapsedSeconds: Number(((performance.now() - started) / 1000).toFixed(2)), fixtureSha256: hash(source), ...(answerReads && { answerReads }) };
       rows.push(row);
       if (!task.sourceVisible) await writeFile(join(work, "app.mjs"), source);
       await writeFile(join(work, "server-events.json"), JSON.stringify(fixture.events, null, 2));
       await writeFile(join(work, "grade.json"), JSON.stringify(row, null, 2));
       await cp(work, destination, { recursive: true });
-      console.log(`  ${row.passed ? "PASS" : "FAIL"}: ${JSON.stringify(row.checks)}${row.metrics ? ` ${JSON.stringify(row.metrics)}` : ""}`);
+      console.log(`  ${row.passed ? "PASS" : "FAIL"}: ${JSON.stringify(row.checks)}${row.metrics ? ` ${JSON.stringify(row.metrics)}` : ""}${answerReads ? ` answer reads: ${answerReads.status}` : ""}`);
     } finally {
       await fixture.close();
       await rm(work, { recursive: true, force: true });
@@ -134,6 +137,7 @@ ${skill}`;
 }
 const passed = rows.filter(r => r.passed).length;
 const reliability = summarizeReliability(rows, count);
+const answerReads = values.demo ? undefined : countAnswerReads(rows.map(row => row.answerReads));
 const summary = {
   eval: "functional-qa-v2", tasks: selectedTasks.map(t => ({ id: t.id, version: t.version, suite: t.suite, timeoutSeconds: timeoutOverride ?? t.timeoutSeconds })), demo: values.demo, agent, model,
   // This label is operator-supplied. Verify provider-reported identity in agent.log.
@@ -143,7 +147,7 @@ const summary = {
   playwrightVersion: JSON.parse(await readFile(join(repo, "node_modules/playwright/package.json"), "utf8")).version as string,
   skillSha256: hash(skill), repoCommit: execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).trim(),
   workingTreeDirty: execFileSync("git", ["status", "--porcelain"], { cwd: repo, encoding: "utf8" }).trim().length > 0,
-  passed, total: rows.length, score: 100 * passed / rows.length, reliability, rows,
+  passed, total: rows.length, score: 100 * passed / rows.length, answerReads, reliability, rows,
   timing: summarizeTiming(rows, (performance.now() - runStarted) / 1000),
   byTask: Object.fromEntries(selectedTasks.map(task => {
     const selected = rows.filter(row => row.task === task.id);
@@ -188,8 +192,8 @@ ${reliability.suites.map(s => `<tr><th>${s.suite} average</th><td></td><td></td>
 <p>${values.demo ? "Scripted reference demonstration. This is NOT an AI performance score." : "Focused tasks, not an overall agent ranking. Model label supplied by the operator."}</p>
 ${selectedTasks.map(t => `<p><strong>${escape(t.title)}:</strong> ${escape(t.description)} ${summary.byTask[t.id]!.passed}/${summary.byTask[t.id]!.total} passed.</p>`).join("")}
 <p>Each trial starts with fresh state.${selectedTasks.some(t => "schedule" in t) ? ` Seed ${seed} sets which defects are on in each broken discovery trial.` : ""}</p>
-<table><tr><th>Task</th><th>Trial</th><th>App state</th><th>Result</th><th>Agent time</th><th>Trial time*</th><th>Evidence</th></tr>
-${rows.map(r => `<tr><td>${r.task}</td><td>${r.trial}</td><td>${r.variant}</td><td>${r.passed ? "PASS" : r.execution.timedOut ? "TIMEOUT" : "FAIL"}${escape(detail(r))}</td><td>${seconds(r.agentElapsedSeconds)}</td><td>${seconds(r.elapsedSeconds)}</td><td><a href="${r.directory}/grade.json">Checks</a> · <a href="${r.directory}/result.json">Verdict</a> · <a href="${r.directory}/server-events.json">Requests</a> · ${values.demo ? "" : `<a href="${r.directory}/agent.log">Transcript</a> · `}<a href="${r.directory}/${r.screenshot}">Screenshot</a></td></tr>`).join("")}</table>
+${answerReads ? `<p>Answer reads, from the tool calls in each agent log: ${answerReads.clean} clean, ${answerReads.read} named an answer file, ${answerReads.notChecked} not checked. A flag does not change the result of a trial.</p>\n` : ""}<table><tr><th>Task</th><th>Trial</th><th>App state</th><th>Result</th><th>Agent time</th><th>Trial time*</th><th>Evidence</th></tr>
+${rows.map(r => `<tr><td>${r.task}</td><td>${r.trial}</td><td>${r.variant}</td><td>${r.passed ? "PASS" : r.execution.timedOut ? "TIMEOUT" : "FAIL"}${escape(detail(r))}${escape(answerReadNote(r.answerReads))}</td><td>${seconds(r.agentElapsedSeconds)}</td><td>${seconds(r.elapsedSeconds)}</td><td><a href="${r.directory}/grade.json">Checks</a> · <a href="${r.directory}/result.json">Verdict</a> · <a href="${r.directory}/server-events.json">Requests</a> · ${values.demo ? "" : `<a href="${r.directory}/agent.log">Transcript</a> · `}<a href="${r.directory}/${r.screenshot}">Screenshot</a></td></tr>`).join("")}</table>
 <p>*Trial time runs from a ready fixture through grading; excludes artifact copying and fixture cleanup.</p>
 <p>Pass requires correct diagnosis, task-specific browser checks, matching observations, the expected report, a PNG artifact, and successful agent exit.</p>
 <p>Evidence checks establish structural consistency. A human must still inspect screenshot relevance and report clarity. Browser request headers are evidence for cooperative agents, not a tamper-proof boundary.</p></html>`);
