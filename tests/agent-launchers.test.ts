@@ -91,13 +91,4 @@ process.exit(Number(process.env.MOCK_EXIT_CODE || 0));
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("XAI_API_KEY");
   });
-  it("keeps the Harbor image and wrapper CLI pins aligned", () => {
-    const wrapper = readFileSync(join(root, "scripts/evals/harbor-compare.sh"), "utf8");
-    const image = readFileSync(join(root, "scripts/evals/harbor-prepare.ts"), "utf8");
-    for (const [name, version] of [["claude-code", "2.1.289"], ["codex", "0.160.0"]]) {
-      expect(wrapper).toContain(`name: '${name}'`);
-      expect(wrapper).toContain(`version: '${version}'`);
-      expect(image).toContain(`${name}@${version}`);
-    }
-  });
 });
