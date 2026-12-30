@@ -9,14 +9,13 @@ Point an agent at a running app, get back a bug report with screenshots and repr
 | Test your own app and produce a full QA report | Follow this guide below. |
 | Check the eval without calling a model | Install the repo dependencies and Playwright Chromium, then run `npm run eval:demo`. See [EVALS.md](EVALS.md). |
 | Score a local agent on the broken/fixed QA tasks | [Local eval runner](EVALS.md#run-a-real-agent). |
-| Compare Claude Code and Codex in fresh Docker containers | [Harbor setup and comparisons](HARBOR.md). |
 
 ## Requirements
 
 - Node 20+
 - An agent CLI you are logged into. Claude Code, Codex, Grok, Kimi, DeepSeek (the `reasonix` CLI), Antigravity (`agy`) and Copilot can use the skill — it is plain markdown.
 - A real browser. The full-site commands below use Playwright MCP; the focused evals execute Playwright code directly and do not require MCP setup.
-- Docker with Compose v2 if you use `npm run app:up` for Juice Shop. Harbor additionally needs Buildx and the [pinned Harbor runner](HARBOR.md#setup). The local eval needs no Docker.
+- Docker with Compose v2 if you use `npm run app:up` for Juice Shop. The eval needs no Docker.
 - This repo cloned with `npm install` run in it, if you want the `npm run *` helpers.
 
 ## Agent and model snapshot
@@ -211,7 +210,7 @@ Use the API results to see which inventoried routes had a direct integration che
 
 ## Comparing full-site runs
 
-Use [EVALS.md](EVALS.md) or [HARBOR.md](HARBOR.md) for a scored comparison against known broken/fixed behavior. The launcher below collects full-site QA reports for manual comparison; it does not grade them against known answers. For Conduit, [score the output against its known bugs](EVALS.md#score-a-full-qa-pass-on-conduit).
+Use [EVALS.md](EVALS.md) for a scored comparison against known broken/fixed behavior. The launcher below collects full-site QA reports for manual comparison; it does not grade them against known answers. For Conduit, [score the output against its known bugs](EVALS.md#score-a-full-qa-pass-on-conduit).
 
 For a run across several agents, `scripts/run-agent.sh` does what step 3 does by
 hand, plus a per-agent sandbox (see [SANDBOX-MACOS.md](SANDBOX-MACOS.md)).
@@ -220,7 +219,7 @@ hand, plus a per-agent sandbox (see [SANDBOX-MACOS.md](SANDBOX-MACOS.md)).
 BASE_URL=http://localhost:3000 APP_NAME=conduit ./scripts/run-agent.sh claude --source /path/to/app
 ```
 
-The full-site launcher reads model selections from [`scripts/models.env`](../scripts/models.env). Choose IDs supported by your CLI and account, and confirm the model actually served in the logs. Automatic selections and provider aliases are not immutable model versions. Harbor's eval comparison has its own portable defaults and environment overrides, documented in [HARBOR.md](HARBOR.md#compare-agents).
+The full-site launcher reads model selections from [`scripts/models.env`](../scripts/models.env). Choose IDs supported by your CLI and account, and confirm the model actually served in the logs. Automatic selections and provider aliases are not immutable model versions.
 
 Before a comparison run, prove every agent can actually reach its model and drive
 the browser:

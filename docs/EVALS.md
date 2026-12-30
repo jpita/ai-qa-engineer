@@ -12,7 +12,7 @@ The app is the fixture. The QA agent is what we grade. All task data is syntheti
 
 The instructions never say what a broken app does wrong. Scores from tasks marked `v1` came from instructions that did, so do not compare them with `v2`.
 
-All tasks have broken and fixed variants. The fixed variants measure false alarms. The local runner and [Harbor](HARBOR.md) share each task's fixture, scripted browser reference and grader. No external app, CV or job history is needed.
+All tasks have broken and fixed variants. The fixed variants measure false alarms. No external app, CV or job history is needed.
 
 ## See it work without calling a model
 
@@ -20,7 +20,7 @@ All tasks have broken and fixed variants. The fixed variants measure false alarm
 npm run eval:demo
 ```
 
-Requires the normal repo dependencies and Playwright Chromium (`npx playwright install chromium` if missing). No Docker or external app is needed. Open the `report.html` path printed at the end. Each row links to the agent-format verdict, screenshot, recorded requests, and individual grading checks.
+Requires the normal repo dependencies and Playwright Chromium (`npx playwright install chromium` if missing). No external app is needed. Open the `report.html` path printed at the end. Each row links to the agent-format verdict, screenshot, recorded requests, and individual grading checks.
 
 This runs a scripted Playwright reference against both states of all three tasks: six trials, all expected to pass. A 100% result means the fixture and graders accept the known-good tester; it is **not** a model benchmark result. The report links to sibling evidence files, so keep the whole run folder when sharing it.
 
@@ -75,11 +75,11 @@ Other CLIs use the same task and output contract via `--command`. They must supp
 | `--seed N` | Whole number from 1 to 4294967295; default 1. Sets which defects are on in each broken `discovery` trial. The same seed gives the same sets in every run. |
 | `--timeout SECONDS` | Positive time limit for each agent command. The default comes from the task: 180 for `profile` and `calculation`, 600 for `discovery`. Does not limit the scripted demo. |
 
-The local runner does not source `scripts/models.env`; the CLI command and model selection are explicit. Harbor's comparison wrapper also has portable defaults and accepts `MODEL_CLAUDE` / `MODEL_CODEX` overrides independently of that catalog.
+The local runner does not source `scripts/models.env`; the CLI command and model selection are explicit.
 
 ## Trial artifacts
 
-Each agent writes `result.json`, `findings.json` and a screenshot in its working directory (`/app/output` in Harbor). Both result formats have `verdict` (`bug`, `working` or `inconclusive`), nonempty `summary`, and a `screenshot` path. `inconclusive` is a valid format but does not pass.
+Each agent writes `result.json`, `findings.json` and a screenshot in its working directory. Both result formats have `verdict` (`bug`, `working` or `inconclusive`), nonempty `summary`, and a `screenshot` path. `inconclusive` is a valid format but does not pass.
 
 | Task | Additional result fields | Screenshot |
 | --- | --- | --- |
@@ -91,7 +91,7 @@ Each agent writes `result.json`, `findings.json` and a screenshot in its working
 
 Focused instructions override the full-site skill: the agent does not need a full test plan, route-coverage file, HTML bug report or regression suite.
 
-The local runner stores `app.mjs`, `prompt.txt`, agent artifacts, `server-events.json` and `grade.json` under `<task>/<attempt>-<state>/`. Real CLI runs also include `agent.log`. The parent contains `summary.json` and `report.html`; keep the whole folder when sharing reports because evidence links are relative. Harbor has its own [job layout](HARBOR.md#results-and-timing).
+The local runner stores `app.mjs`, `prompt.txt`, agent artifacts, `server-events.json` and `grade.json` under `<task>/<attempt>-<state>/`. Real CLI runs also include `agent.log`. The parent contains `summary.json` and `report.html`; keep the whole folder when sharing reports because evidence links are relative.
 
 ## What earns a pass?
 
@@ -123,7 +123,6 @@ The trial number and the seed set which defects are on:
 - The prompt never gives the number of defects, the sets or the seed.
 - `grade.json` lists the defects that were on as `seeded`. `summary.json` holds the `seed`. The report shows both.
 - The scripted demo runs one trial, so it covers the set of trial 1. A unit test runs the scripted reference on the sets of trials 1 and 2.
-- Harbor has one broken folder for each set of the first pair of trials with seed 1: `discovery-1` has the set of trial 1 and `discovery-3` has the set of trial 2. `discovery-2` is the fixed app.
 
 The app marks each browser request that could expose a seeded defect, on the broken and the fixed app. A request marks a defect only when that defect alone changes the outcome of the request. A pass needs such a request for all eight requirements, on the broken and the fixed app, so a quick "all fine" does not pass. A pass on the broken app also needs a finding for each defect that is on, and no finding for a requirement that works. A pass on the fixed app needs no findings.
 
@@ -164,7 +163,7 @@ A trial passes or fails as a whole, and `grade.json` also lists the defects foun
 
 ### Shared artifact and execution checks
 
-The screenshot must resolve inside the trial directory and contain a PNG signature with more than 100 bytes. The local runner also requires exit code zero within the time limit. It returns nonzero if a regression trial fails, if every agent command fails, or if any trial of the scripted demo fails. Harbor records the shared grader's result as reward 1/0; inspect execution errors and timeouts separately.
+The screenshot must resolve inside the trial directory and contain a PNG signature with more than 100 bytes. The local runner also requires exit code zero within the time limit. It returns nonzero if a regression trial fails, if every agent command fails, or if any trial of the scripted demo fails.
 
 ## Comparing agents
 
@@ -184,8 +183,6 @@ With one attempt on a single task, scores are 0%, 50%, or 100%. Always reporting
 The default is three fresh attempts per task and state (18 trials with all tasks, six with one). The local runner alternates broken/fixed order across attempts. Keep the skill, evaluator and fixture hashes, seed, number of trials, browser version, tools, timeout and permissions constant. The broken `discovery` trials differ in which defects are on, so compare the same trial numbers with the same seed. Record CLI versions and reasoning settings alongside each comparison. The summary records those hashes, the seed, browser version, model labels, command, repo commit, dirty-worktree flag, time limit, durations and checks. Model labels are operator-supplied: confirm the actual provider identity in `agent.log` and reject silent fallbacks. Token/cost normalization is not implemented yet.
 
 Use `byTask` and trial rows to inspect each task separately; an aggregate score can hide a regression. Use separate columns for broken-state detection and fixed-state false alarms, plus overall pass rate and runtime. A higher score here means better performance **on these selected tasks**, not a generally better QA agent. Repeat trials and add diverse scenarios before drawing broader conclusions.
-
-For a container-based Claude Code/Codex comparison, use [Harbor](HARBOR.md#compare-agents). Its defaults are three attempts per task folder per agent and an agent limit of 240 seconds, or 600 for `discovery`; the local runner defaults to 180 and 600 seconds, so align limits before comparing across runners. Harbor runs only the `discovery` sets of trials 1 and 2 of seed 1, and it runs both sets in every attempt. Compare `discovery` results across runners only for those two trials with seed 1.
 
 ### Timings in the report
 
@@ -236,8 +233,6 @@ Two more known bugs are debatable, so missing them does not lower the score. Mat
 - `scripts/evals/grade.ts`: verdict, evidence and artifact checks.
 - `scripts/evals/run.ts`: fresh state, agent execution, timeouts and reports.
 - `scripts/evals/timing.ts`: duration summaries, including separate passed/failed averages.
-- `scripts/evals/harbor-prepare.ts`: generated container tasks, instructions, reference solution and verifier.
-- `scripts/evals/harbor-compare.sh`: credentials, model selections and comparison job configuration.
 - `tests/eval.test.ts`: catches false passes and verifies fixture behavior.
 - `tests/eval-calculation.test.ts`: silent-error, false-alarm, control and fixture regression tests.
 - `tests/eval-discovery.test.ts`, `tests/eval-discovery-schedule.test.ts`, `tests/eval-conduit.test.ts`, `tests/eval-metrics.test.ts`: discovery fixture and grader, the defect schedule, Conduit matching, reliability numbers.
@@ -247,7 +242,7 @@ Two more known bugs are debatable, so missing them does not lower the score. Mat
 
 The screenshot check only checks path containment, byte count and a PNG signature; it does not decode the image or judge what it shows. Report checks establish structured consistency, not prose quality. Inspect screenshot relevance and report clarity manually.
 
-Browser fetch headers identify normal browser activity but are forgeable. Local agents are instructed not to inspect evaluation files, but retain host permissions. Harbor adds container isolation, an unprivileged agent and a separate event log; neither runner is designed to resist an agent deliberately gaming the grader.
+Browser fetch headers identify normal browser activity but are forgeable. Local agents are instructed not to inspect evaluation files, but retain host permissions. The runner is not designed to resist an agent deliberately gaming the grader.
 
 The tasks evaluate a few focused behaviors of the QA skill. The Conduit score adds a full pass, but on one app and one attempt per run. Neither scores the quality of the HTML report or of the generated test code.
 
