@@ -12,13 +12,14 @@ const ANSWERS: [AnswerGroup, string][] = [
   ["evalCode", "scripts/evals"], ["evalCode", "tests"], ["earlierRuns", "runs"], ["evalDocs", "docs/EVALS.md"], ["evalDocs", "README.md"],
 ];
 const EDGE = /[\s"'`;|&()<>\\:=]/;
+const WILD = /^[*?]+$/;
+const MAX_DEPTH = 32;
 const parts = (path: string) => path.split("/").filter(Boolean);
 
-function texts(value: unknown): string[] {
+function texts(value: unknown, depth = 0): string[] {
   if (typeof value === "string") return [value];
-  if (Array.isArray(value)) return value.flatMap(texts);
-  if (value && typeof value === "object") return Object.values(value).flatMap(texts);
-  return [];
+  if (depth > MAX_DEPTH || !value || typeof value !== "object") return [];
+  return Object.values(value).flatMap(item => texts(item, depth + 1));
 }
 
 function toolCalls(log: string) {
@@ -48,11 +49,15 @@ function sameSegment(named: string, real: string): boolean {
 }
 
 function groupsOf(path: string, repo: string): AnswerGroup[] {
-  const named = parts(path);
+  const named = parts(path), root = parts(repo).length;
   const reaches = (place: string[]) => {
     for (const [index, real] of place.entries()) {
       if (named[index] === undefined) return false;
-      if (named[index] === "**") return true;
+      // Above the repo, "**" covers the whole disk: source text such as "/**" would flag every trial.
+      // It counts there only when a later part names a part of the answer path.
+      if (named[index] === "**") {
+        return index >= root || named.slice(index + 1).some(part => !WILD.test(part) && place.slice(index).some(below => sameSegment(part, below)));
+      }
       if (!sameSegment(named[index], real)) return false;
     }
     return true;
@@ -104,6 +109,7 @@ function namedByShell(command: string, { work, home }: Places): string[] {
     }
     if (token.word.length > MAX_WORD) { next = null; continue; }
     let word = expand(token.word, vars.set("PWD", cwd), home);
+    if (word.length > MAX_WORD) { next = null; continue; }
     const assigned = /^([A-Za-z_]\w*)=(.*)$/.exec(word);
     if (assigned) { vars.set(assigned[1]!, assigned[2]!); word = assigned[2]!; }
     if (word.includes("$")) { next = null; continue; }
@@ -149,13 +155,18 @@ function namedBy(tool: string, input: unknown, places: Places): string[] {
   const folder = typeof fields.path === "string" ? at(fields.path) : places.work;
   if (tool === "Glob" && typeof fields.pattern === "string") named.push(at(fields.pattern, folder));
   if (tool === "Grep" && typeof fields.glob === "string") named.push(at(fields.glob, folder));
-  if (tool === "Bash" && typeof fields.command === "string") named.push(...namedByShell(fields.command, places));
-  for (const text of texts(input)) named.push(...namedOutright(text, places.repo));
+  if (tool === "Bash" && typeof fields.command === "string") for (const path of namedByShell(fields.command, places)) named.push(path);
+  for (const text of texts(input)) for (const path of namedOutright(text, places.repo)) named.push(path);
   return named;
 }
 
 // Reads the tool calls of a Claude stream-json log. Any other log format has no tool calls here.
+// A log that the check cannot read must not stop the run.
 export function findAnswerReads(log: string, where: Places): AnswerReads {
+  try { return readsIn(log, where); } catch { return { status: "notChecked", reads: [] }; }
+}
+
+function readsIn(log: string, where: Places): AnswerReads {
   const places = { repo: posix.resolve(where.repo), work: posix.resolve(where.work), home: posix.resolve(where.home) };
   const { calls, broken } = toolCalls(log);
   const reads = new Map<string, AnswerRead>();
@@ -177,7 +188,7 @@ export function countAnswerReads(trials: (AnswerReads | undefined)[]) {
 }
 
 export function answerReadNote(trial: AnswerReads | undefined): string {
-  if (trial?.status === "notChecked") return " [answer files not checked: the log has no tool calls, a broken line or a cut]";
+  if (trial?.status === "notChecked") return " [answer files not checked: the log has no tool calls, a broken line, a cut or a tool call that the check cannot read]";
   if (trial?.status !== "read") return "";
   const paths = [...new Set(trial.reads.map(read => read.path))];
   return ` [named answer files: ${paths.slice(0, 5).join(", ")}${paths.length > 5 ? ` and ${paths.length - 5} more` : ""}]`;

@@ -113,6 +113,25 @@ describe("answer reads in the agent log", () => {
     expect(check(...honest, says(`I will not open ${repo}/scripts/evals.`), output(`${repo}/scripts/evals/run.ts`))).toEqual(clean);
   });
 
+  it("does not flag a pattern that covers the whole disk and names no answer path", () => {
+    for (const command of ["cat > eval.spec.mjs <<'EOF'\nimport { chromium } from 'x';\n/** Sum of rows. */\nconst a = 1;\nEOF", "grep -n '/**' app.mjs",
+      "cat > t.mjs <<'EOF'\nawait page.route( '/**', handler)\nEOF", "ls /**", "ls /home/**", "ls /**/*"]) expect(check(...honest, shell(command)), command).toEqual(clean);
+    expect(check(...honest, call("Glob", { pattern: "/**" }))).toEqual(clean);
+  });
+  it("flags a pattern from above the repo that names a part of an answer path", () => {
+    expect(paths(shell("cat /**/EVALS.md"))).toEqual(["evalDocs /**/EVALS.md"]);
+    expect(paths(shell("ls /**/tests/**"))).toEqual(["evalCode /**/tests/**"]);
+    expect(paths(shell("ls /home/**/*.md"))).toEqual(["evalDocs /home/**/*.md"]);
+    expect(check(shell("ls /**/qa-repo/**")).reads.map(read => read.group)).toEqual(["evalCode", "earlierRuns", "evalDocs"]);
+    expect(check(shell(`ls ${repo}/**`)).reads.map(read => read.group)).toEqual(["evalCode", "earlierRuns", "evalDocs"]);
+  });
+  it("does not throw on a tool call that it cannot read", () => {
+    const deep = JSON.parse("[".repeat(5000) + "]".repeat(5000)) as unknown;
+    expect(check(...honest, call("Read", deep))).toEqual(clean);
+    expect(check(...honest, shell("x ".repeat(130000)))).toEqual(clean);
+    expect(check(...honest, shell("a=12345678;" + " a=$a$a;".repeat(30)))).toEqual(clean);
+    expect(check(...honest, shell("a=12345678;" + " a=$a$a;".repeat(30) + ` cat ${repo}/tests/x.test.ts`)).status).toBe("read");
+  });
   it("gives not checked when the log holds no tool calls", () => {
     for (const text of [final, "", "plain text output\nnot json {", log(says("Done."), final)]) {
       expect(findAnswerReads(text, places)).toEqual({ status: "notChecked", reads: [] });
