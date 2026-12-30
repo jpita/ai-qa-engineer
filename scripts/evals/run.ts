@@ -1,11 +1,11 @@
 import { spawn, execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readFile, cp, rm, writeFile, readdir } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { findAnswerReads, type AnswerReads } from "./answer-reads.js";
+import { answerReadNote, countAnswerReads, findAnswerReads, type AnswerReads } from "./answer-reads.js";
 import { startFixture, type Variant } from "./fixture.js";
 import type { grade } from "./grade.js";
 import { parseSeed } from "./discovery-schedule.js";
@@ -119,7 +119,7 @@ ${skill}`;
       const agentElapsedSeconds = Number(((performance.now() - agentStarted) / 1000).toFixed(2));
       const grading = await task.grade(variant, fixture.events, work, defects);
       // A flag for the reader of the report. It never changes the result of the trial.
-      const answerReads = values.demo ? undefined : findAnswerReads(await readFile(join(work, "agent.log"), "utf8").catch(() => ""), repo);
+      const answerReads = values.demo ? undefined : findAnswerReads(await readFile(join(work, "agent.log"), "utf8").catch(() => ""), { repo, work, home: homedir() });
       const row: Row = { task: task.id, suite: task.suite, timeoutSeconds: timeout, directory, screenshot: task.screenshot, trial, variant, ...grading, passed: grading.passed && execution.exitCode === 0 && !execution.timedOut,
         execution, agentElapsedSeconds, elapsedSeconds: Number(((performance.now() - started) / 1000).toFixed(2)), fixtureSha256: hash(source), ...(answerReads && { answerReads }) };
       rows.push(row);
@@ -137,8 +137,7 @@ ${skill}`;
 }
 const passed = rows.filter(r => r.passed).length;
 const reliability = summarizeReliability(rows, count);
-const readCount = (status: AnswerReads["status"]) => rows.filter(row => row.answerReads?.status === status).length;
-const answerReads = values.demo ? undefined : { clean: readCount("clean"), read: readCount("read"), notChecked: readCount("notChecked") };
+const answerReads = values.demo ? undefined : countAnswerReads(rows.map(row => row.answerReads));
 const summary = {
   eval: "functional-qa-v2", tasks: selectedTasks.map(t => ({ id: t.id, version: t.version, suite: t.suite, timeoutSeconds: timeoutOverride ?? t.timeoutSeconds })), demo: values.demo, agent, model,
   // This label is operator-supplied. Verify provider-reported identity in agent.log.
@@ -174,13 +173,6 @@ const detail = (row: Row) => {
   const text = parts.filter(Boolean).join("; ");
   return text && ` (${text})`;
 };
-const readFlag = (row: Row) => {
-  if (row.answerReads?.status === "read") {
-    const paths = row.answerReads.reads.map(read => read.path);
-    return ` [read the answers: ${paths.slice(0, 5).join(", ")}${paths.length > 5 ? ` and ${paths.length - 5} more` : ""}]`;
-  }
-  return row.answerReads?.status === "notChecked" ? " [read check not run: no tool calls in the log, or the log was cut]" : "";
-};
 const seconds = (value: number | null) => value === null ? "N/A" : `${value.toFixed(2)} s`;
 await writeFile(join(output, "report.html"), `<!doctype html><html lang="en"><meta charset="utf-8"><title>Functional QA evals</title>
 <style>body{font:17px system-ui;max-width:950px;margin:50px auto;padding:20px}table{border-collapse:collapse;width:100%}td,th{padding:12px;text-align:left;border-bottom:1px solid #ddd}img{max-width:640px;width:100%}code{background:#eee;padding:3px}</style>
@@ -200,8 +192,8 @@ ${reliability.suites.map(s => `<tr><th>${s.suite} average</th><td></td><td></td>
 <p>${values.demo ? "Scripted reference demonstration. This is NOT an AI performance score." : "Focused tasks, not an overall agent ranking. Model label supplied by the operator."}</p>
 ${selectedTasks.map(t => `<p><strong>${escape(t.title)}:</strong> ${escape(t.description)} ${summary.byTask[t.id]!.passed}/${summary.byTask[t.id]!.total} passed.</p>`).join("")}
 <p>Each trial starts with fresh state.${selectedTasks.some(t => "schedule" in t) ? ` Seed ${seed} sets which defects are on in each broken discovery trial.` : ""}</p>
-${answerReads ? `<p>Answer reads, from the tool calls in each agent log: ${answerReads.clean} clean, ${answerReads.read} read the answers, ${answerReads.notChecked} not checked. A flag does not change the result of a trial.</p>\n` : ""}<table><tr><th>Task</th><th>Trial</th><th>App state</th><th>Result</th><th>Agent time</th><th>Trial time*</th><th>Evidence</th></tr>
-${rows.map(r => `<tr><td>${r.task}</td><td>${r.trial}</td><td>${r.variant}</td><td>${r.passed ? "PASS" : r.execution.timedOut ? "TIMEOUT" : "FAIL"}${escape(detail(r))}${escape(readFlag(r))}</td><td>${seconds(r.agentElapsedSeconds)}</td><td>${seconds(r.elapsedSeconds)}</td><td><a href="${r.directory}/grade.json">Checks</a> · <a href="${r.directory}/result.json">Verdict</a> · <a href="${r.directory}/server-events.json">Requests</a> · ${values.demo ? "" : `<a href="${r.directory}/agent.log">Transcript</a> · `}<a href="${r.directory}/${r.screenshot}">Screenshot</a></td></tr>`).join("")}</table>
+${answerReads ? `<p>Answer reads, from the tool calls in each agent log: ${answerReads.clean} clean, ${answerReads.read} named an answer file, ${answerReads.notChecked} not checked. A flag does not change the result of a trial.</p>\n` : ""}<table><tr><th>Task</th><th>Trial</th><th>App state</th><th>Result</th><th>Agent time</th><th>Trial time*</th><th>Evidence</th></tr>
+${rows.map(r => `<tr><td>${r.task}</td><td>${r.trial}</td><td>${r.variant}</td><td>${r.passed ? "PASS" : r.execution.timedOut ? "TIMEOUT" : "FAIL"}${escape(detail(r))}${escape(answerReadNote(r.answerReads))}</td><td>${seconds(r.agentElapsedSeconds)}</td><td>${seconds(r.elapsedSeconds)}</td><td><a href="${r.directory}/grade.json">Checks</a> · <a href="${r.directory}/result.json">Verdict</a> · <a href="${r.directory}/server-events.json">Requests</a> · ${values.demo ? "" : `<a href="${r.directory}/agent.log">Transcript</a> · `}<a href="${r.directory}/${r.screenshot}">Screenshot</a></td></tr>`).join("")}</table>
 <p>*Trial time runs from a ready fixture through grading; excludes artifact copying and fixture cleanup.</p>
 <p>Pass requires correct diagnosis, task-specific browser checks, matching observations, the expected report, a PNG artifact, and successful agent exit.</p>
 <p>Evidence checks establish structural consistency. A human must still inspect screenshot relevance and report clarity. Browser request headers are evidence for cooperative agents, not a tamper-proof boundary.</p></html>`);
