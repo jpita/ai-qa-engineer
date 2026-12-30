@@ -6,7 +6,7 @@ The app is the fixture. The QA agent is what we grade. All task data is syntheti
 | --- | --- | --- |
 | `profile` | A saved bio survives a full page reload | Save returns success but loses the edit |
 | `calculation` | A match score follows the stated formula for both list and text requirements | Requests succeed, but text requirements silently produce wrong scores |
-| `discovery` | Eight requirements for an expenses app | Five of the eight are not met |
+| `discovery` | Eight requirements for an expenses app | One or more of the eight are not met |
 
 `profile` and `calculation` are the **regression** suite: small checks of one stated requirement. They should pass almost every time, and one miss fails the run. `discovery` is the **capability** suite: the agent gets a URL and the requirements, without the source or the number of defects. It must find the defects itself. A low score there is a starting point, so it does not fail the run. Move a task to the regression suite in `tasks.ts` when it passes reliably, and move it back if the model you use cannot hold it.
 
@@ -72,6 +72,7 @@ Other CLIs use the same task and output contract via `--command`. They must supp
 | `--model ID` | Model label, also exposed as `QA_EVAL_MODEL`; required outside demo mode. Your command must pass it to the CLI. |
 | `--command 'COMMAND'` | Noninteractive shell command, run from each fresh trial folder; required outside demo mode. |
 | `--trials N` | Attempts **per task per state**, from 1 to 20; default 3, or 1 with `--demo`. Total = `selected tasks × 2 × N`. |
+| `--seed N` | Whole number from 1 to 4294967295; default 1. Sets which defects are on in each broken `discovery` trial. The same seed gives the same sets in every run. |
 | `--timeout SECONDS` | Positive time limit for each agent command. The default comes from the task: 180 for `profile` and `calculation`, 600 for `discovery`. Does not limit the scripted demo. |
 
 The local runner does not source `scripts/models.env`; the CLI command and model selection are explicit.
@@ -110,24 +111,53 @@ The grader derives expected answers directly from the requirement, independently
 
 ### Defect discovery
 
-The app marks each browser request that could expose a seeded defect, on the broken and the fixed app. A pass on the broken app needs a finding for each of the five defects, each backed by such a request, and no finding for a requirement that works. A pass on the fixed app needs the same requests and no findings, so a quick "all fine" does not pass.
+Each of the eight requirements has one seeded defect. A broken app has 3 to 5 of them on. The fixed app has none.
+
+The trial number and the seed set which defects are on:
+
+- Trials come in pairs: 1 and 2, 3 and 4, and so on. Each pair splits the eight defects into two sets, so each defect is on in exactly one trial of the pair.
+- Use an even number of trials. With an odd number, the defects of the last trial are on one more time than the others. The default is 3 trials.
+- The same seed gives the same sets in every run, on every machine. The default seed is 1. `--seed` changes the sets.
+- With seed 1, trial 1 has R1, R3, R7 and R8 on, and trial 2 has R2, R4, R5 and R6.
+- A finding for a requirement whose defect is off in that trial is a false alarm.
+- The prompt never gives the number of defects, the sets or the seed.
+- `grade.json` lists the defects that were on as `seeded`. `summary.json` holds the `seed`. The report shows both.
+- The scripted demo runs one trial, so it covers the set of trial 1. A unit test runs the scripted reference on the sets of trials 1 and 2.
+
+The app marks each browser request that could expose a seeded defect, on the broken and the fixed app. A request marks a defect only when that defect alone changes the outcome of the request. A pass needs such a request for all eight requirements, on the broken and the fixed app, so a quick "all fine" does not pass. A pass on the broken app also needs a finding for each defect that is on, and no finding for a requirement that works. A pass on the fixed app needs no findings.
 
 The finding must also cite the values of the agent's own test. Each of those requests records its values:
 
 | Requirement | Values the finding must hold |
 | --- | --- |
+| R1 | the amount used, with a word that says the title was left out: blank, empty, untitled, unnamed, unfilled, no title, no name, without a title, missing title, whitespace, spaces, `""` or `" "` |
 | R2 | the amount 0 |
 | R3 | a title on the wrong page, or the count of all expenses with the count that can be reached, or the count of all expenses with a word such as missing, unreachable, skipped or never |
 | R4 | the search text |
+| R5 | the total of all expenses and the total the app showed |
 | R6 | the amount entered and the amount the app stored |
-| R7 | the title of the deleted expense |
+| R7 | the title of the other expense that was removed |
+| R8 | the title of an expense that was added, changed or deleted before the reload |
+
+A blank title cannot be quoted. Where a row above asks for the title of an expense and that title is blank, the finding gives a word from the R1 row with the amount of that expense.
 
 A defect counts as found only when one finding holds the values of one of the agent's own browser requests, anywhere in its `title`, `reproduction`, `expected` or `observed`.
 
 - Text matches as a whole word and ignores case. A value under 3 characters needs the exact case.
 - Numbers match by value, so `8` matches `8.00`. `10,000` is ten thousand, `8,65` is 8.65, and a time such as `12:00` is not a number. The words zero and two to twenty count as numbers.
 
-This check proves that a finding quotes its own test. It does not prove that the finding states the right outcome: only R6 needs a value that the broken app produced. Two known gaps: a `0` anywhere in the finding satisfies R2, and a paging finding that gives only the count on each page is not accepted.
+This check proves that a finding quotes its own test. It does not prove that the finding states the right outcome. R5 and R6 need a value that only a broken app shows, and R7 needs the title of the expense that was lost. For the other requirements the values of the input are enough.
+
+Known limits:
+
+- A `0` anywhere in the finding satisfies R2.
+- A paging finding that gives only the count on each page is not accepted.
+- A delete finding that gives only the number of expenses before and after is not accepted. It needs the title of the other expense.
+- A mark proves that the browser sent the request. It does not prove that the agent read the result. A page load after any change marks R8, and a search that leaves out an expense marks R5.
+- Only a page load from a browser is a reload. A page load from another client changes nothing in the app and marks nothing.
+- With the search defect and the total defect both on, the total after a search is the sum of every expense whose title holds the text in any case. The list can then show fewer rows than the total covers.
+- The R3 mark comes from the full search result, so it is the same with the search defect on or off. With the search defect on, such a request can show no paging defect. It then records no values, and a paging finding must cite another request.
+- The agent runs with the permissions of the host, so it can learn which defects are on. A `--seed` value shows in the process list, this file lists the sets of seed 1, and `runs/evals` holds the grades of earlier trials. The workflow keeps the seed out of the agent's environment. No check finds an agent that reads them.
 
 A trial passes or fails as a whole, and `grade.json` also lists the defects found and missed, the defects reported without those values (`notCited`), the false alarms, the behaviors the agent never tried and the number of findings in a wrong format. A finding in a wrong format fails the trial, but the other findings still count in these numbers. Use those numbers to see progress before the first full pass.
 
@@ -146,9 +176,11 @@ The report also shows, for each task and app state and as an average per suite:
 
 With more than three trials, both are estimated from every group of three. With fewer, the report uses the number of trials you ran and says so.
 
+The broken `discovery` trials do not have the same defects on. There, pass@3 means that the agent passed with at least one of the sets. It does not mean that the agent can find every defect. Read `found` and `missed` of each trial.
+
 With one attempt on a single task, scores are 0%, 50%, or 100%. Always reporting a bug can score at most 50%; a correct guess without browser evidence scores zero.
 
-The default is three fresh attempts per task and state (18 trials with all tasks, six with one). The local runner alternates broken/fixed order across attempts. Keep the skill, evaluator and fixture hashes, browser version, tools, timeout and permissions constant. Record CLI versions and reasoning settings alongside each comparison. The summary records those hashes, browser version, model labels, command, repo commit, dirty-worktree flag, time limit, durations and checks. Model labels are operator-supplied: confirm the actual provider identity in `agent.log` and reject silent fallbacks. Token/cost normalization is not implemented yet.
+The default is three fresh attempts per task and state (18 trials with all tasks, six with one). The local runner alternates broken/fixed order across attempts. Keep the skill, evaluator and fixture hashes, seed, number of trials, browser version, tools, timeout and permissions constant. The broken `discovery` trials differ in which defects are on, so compare the same trial numbers with the same seed. Record CLI versions and reasoning settings alongside each comparison. The summary records those hashes, the seed, browser version, model labels, command, repo commit, dirty-worktree flag, time limit, durations and checks. Model labels are operator-supplied: confirm the actual provider identity in `agent.log` and reject silent fallbacks. Token/cost normalization is not implemented yet.
 
 Use `byTask` and trial rows to inspect each task separately; an aggregate score can hide a regression. Use separate columns for broken-state detection and fixed-state false alarms, plus overall pass rate and runtime. A higher score here means better performance **on these selected tasks**, not a generally better QA agent. Repeat trials and add diverse scenarios before drawing broader conclusions.
 
@@ -191,6 +223,7 @@ Two more known bugs are debatable, so missing them does not lower the score. Mat
 - `scripts/evals/calculation-grade.ts`: independent score and browser-evidence checks.
 - `scripts/evals/calculation-reference.ts`: scripted browser checks with explicit expected scores.
 - `scripts/evals/discovery-fixture.ts`: expenses app, its requirements and the seeded defects.
+- `scripts/evals/discovery-schedule.ts`: which defects are on in each broken trial, from the seed.
 - `scripts/evals/discovery-grade.ts`: defects found, missed and wrongly reported.
 - `scripts/evals/discovery-reference.ts`: scripted check of every seeded requirement.
 - `scripts/evals/conduit-known.ts`, `conduit-grade.ts`: known Conduit bugs and the full-pass scorer.
@@ -203,7 +236,7 @@ Two more known bugs are debatable, so missing them does not lower the score. Mat
 - `scripts/evals/timing.ts`: duration summaries, including separate passed/failed averages.
 - `tests/eval.test.ts`: catches false passes and verifies fixture behavior.
 - `tests/eval-calculation.test.ts`: silent-error, false-alarm, control and fixture regression tests.
-- `tests/eval-discovery.test.ts`, `tests/eval-conduit.test.ts`, `tests/eval-metrics.test.ts`: discovery fixture and grader, Conduit matching, reliability numbers.
+- `tests/eval-discovery.test.ts`, `tests/eval-discovery-schedule.test.ts`, `tests/eval-conduit.test.ts`, `tests/eval-metrics.test.ts`: discovery fixture and grader, the defect schedule, Conduit matching, reliability numbers.
 - `tests/eval-timing.test.ts`: verifies timing aggregates and absent-group handling.
 
 ## Limits

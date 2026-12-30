@@ -1,9 +1,12 @@
 import type { Variant } from "./fixture.js";
 
-// Requirements with a seeded defect in the broken app. The others always work,
-// so claiming them is a false alarm.
-export const SEEDED = ["R2", "R3", "R4", "R6", "R7"] as const;
+// Every requirement has one seeded defect. A broken app has some of them on,
+// and claiming a requirement whose defect is off is a false alarm.
+export const SEEDED = ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8"] as const;
 
+// With the amount used, one of these says that the title was left out.
+export const BLANK_WORDS = ["blank", "empty", "untitled", "unnamed", "unfilled", "not filled", "no title", "no name", "without a title", "without any title", "without title",
+  "missing title", "title missing", "whitespace", "spaces", '""', "''", '" "', "' '"];
 // With the count of all expenses, one of these says that an expense cannot be reached.
 export const MISSING_WORDS = ["missing", "unreachable", "skipped", "skips", "never", "not shown", "not reachable", "not displayed", "not listed", "omitted", "hidden", "lost"];
 
@@ -23,7 +26,15 @@ R8. Changes are still there after a page reload.`;
 // When the two differ, the request was able to expose the defect, and the event
 // records that as a probe. The grader uses probes as evidence that the agent
 // really tried the behavior, on the fixed app as well as the broken one.
-export function discoverySource(variant: Variant): string {
+export function activeDefects(variant: Variant, active: readonly string[] = SEEDED): string[] {
+  const pool: readonly string[] = SEEDED;
+  const unknown = active.filter(id => !pool.includes(id));
+  if (unknown.length) throw new Error(`No seeded defect for ${unknown.join(", ")}`);
+  if (variant === "broken" && !active.length) throw new Error("A broken app needs at least one defect");
+  return variant === "broken" ? pool.filter(id => active.includes(id)) : [];
+}
+
+export function discoverySource(variant: Variant, active: readonly string[] = SEEDED): string {
   const html = `<!doctype html><html lang="en"><meta charset="utf-8"><title>Team expenses</title>
 <style>body{font:18px system-ui;max-width:760px;margin:40px auto;padding:24px}label{margin-right:12px}input{padding:6px}button{padding:6px 12px}li{margin:10px 0}li input{width:90px}</style>
 <h1>Team expenses</h1>
@@ -60,7 +71,7 @@ $('#next').onclick=async()=>{page++;await load();status('')};
 load();
 </script></html>`;
   return `import { createServer } from 'node:http';
-const broken=${variant === "broken"};
+const on=new Set(${JSON.stringify(activeDefects(variant, active))});
 const html=${JSON.stringify(html)};
 const seed=[['Taxi','18.40'],['Hotel Lisbon','212.00'],['Team lunch','64.75'],['Printer paper','12.30'],['Train to Porto','31.50'],['Taxi','22.10'],['Conference ticket','149.00'],['Coffee beans','16.80'],['USB cable','9.99'],['Parking','7.50'],['Client dinner','88.20'],['Monitor stand','35.00']];
 const invalid='Enter an amount greater than 0 and at most 100000, with at most two decimals';
@@ -70,9 +81,16 @@ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const number=value=>({number:value});
 const text=value=>({text:value});
 const gone=${JSON.stringify({ oneOf: MISSING_WORDS })};
+const untitled=${JSON.stringify({ oneOf: BLANK_WORDS })};
+// A blank title cannot be quoted, so a finding names it with a blank word and its amount.
+const cite=e=>e.title?[text(e.title)]:[untitled,number(e.cents/100)];
+const unique=list=>[...new Map(list.map(values=>[JSON.stringify(values),values])).values()];
+const copy=e=>({...e});
+const sum=list=>list.reduce((total,e)=>total+e.cents,0);
 export function start(record=()=>{}) {
  let id=0;
  let expenses=seed.map(([title,amount])=>({id:++id,title,cents:cents(amount)}));
+ let loaded=expenses.map(copy);
  return createServer(async (req,res)=>{
   const url=new URL(req.url,'http://localhost');
   const path=url.pathname;
@@ -81,31 +99,54 @@ export function start(record=()=>{}) {
   const json=(status,data)=>send(status,JSON.stringify(data));
   const probes=[],evidence=[];
   const log=()=>record({method:req.method,path,browser,probes,evidence});
-  // Serve the wrong outcome only on the broken app; note when the input tells them apart,
+  // Serve the wrong outcome only when that defect is on; note when the input tells them apart,
   // with the values a finding needs to describe the difference.
-  const pick=(requirement,right,wrong,anyOf)=>{if(!same(right,wrong)){probes.push(requirement);evidence.push({requirement,anyOf:anyOf()})}return broken?wrong:right};
+  const pick=(requirement,right,wrong,anyOf)=>{if(!same(right,wrong)){probes.push(requirement);evidence.push({requirement,anyOf:anyOf()})}return on.has(requirement)?wrong:right};
   const read=async()=>{let raw='';for await(const chunk of req)raw+=chunk;try{const body=JSON.parse(raw);return body&&typeof body==='object'?body:{}}catch{return {}}};
   const show=e=>({id:e.id,title:e.title,amount:(e.cents/100).toFixed(2)});
-  if(req.method==='GET'&&path==='/'){log();return send(200,html,'text/html')}
+  if(req.method==='GET'&&path==='/'){
+   // Only a page load from a browser is a reload. A load from another client changes nothing.
+   if(browser){
+    const changed=[...expenses.filter(e=>!loaded.some(old=>same(old,e))),...loaded.filter(old=>!expenses.some(e=>e.id===old.id))];
+    expenses=pick('R8',expenses,loaded,()=>unique(changed.map(cite)));
+    loaded=expenses.map(copy);
+   }
+   log();
+   return send(200,html,'text/html');
+  }
   if(req.method==='GET'&&path==='/api/expenses'){
    const search=url.searchParams.get('search')??'';
    const newest=[...expenses].reverse();
-   const found=pick('R4',newest.filter(e=>e.title.toLowerCase().includes(search.toLowerCase())),newest.filter(e=>e.title.includes(search)),()=>[[text(search)]]);
-   const pages=Math.max(1,Math.ceil(found.length/5));
-   const page=Math.min(pages,Math.max(1,Number.parseInt(url.searchParams.get('page')??'1')||1));
-   const first=(page-1)*5;
-   const right=found.slice(first,first+5),wrong=found.slice(page>1?first+1:first,first+(page>1?6:5));
-   const moved=[...right.filter(e=>!wrong.includes(e)),...wrong.filter(e=>!right.includes(e))];
-   const items=pick('R3',right,wrong,()=>[...moved.map(e=>[text(e.title)]),[number(found.length),number(found.length-1)],[number(found.length),gone]]);
+   const matches=newest.filter(e=>e.title.toLowerCase().includes(search.toLowerCase()));
+   const found=pick('R4',matches,newest.filter(e=>e.title.includes(search)),()=>[[text(search)]]);
+   const paged=list=>{
+    const pages=Math.max(1,Math.ceil(list.length/5));
+    const page=Math.min(pages,Math.max(1,Number.parseInt(url.searchParams.get('page')??'1')||1));
+    const first=(page-1)*5,skip=page>1?1:0;
+    return {pages,page,right:list.slice(first,first+5),wrong:list.slice(first+skip,first+skip+5)};
+   };
+   // The mark comes from the full search result, so it is the same whether the search defect is on or off.
+   // The values come from the rows this app paged, because a finding cites what the agent saw.
+   const all=paged(matches),shown=paged(found);
+   if(!same(all.right,all.wrong)){
+    probes.push('R3');
+    const moved=[...shown.right.filter(e=>!shown.wrong.includes(e)),...shown.wrong.filter(e=>!shown.right.includes(e))];
+    if(moved.length)evidence.push({requirement:'R3',anyOf:[...moved.map(cite),[number(found.length),number(found.length-1)],[number(found.length),gone]]});
+   }
+   const items=on.has('R3')?shown.wrong:shown.right;
+   const total=pick('R5',sum(expenses),sum(matches),()=>[[number(sum(expenses)/100),number(sum(matches)/100)]]);
    log();
-   return json(200,{items:items.map(show),page,pages,total:(expenses.reduce((sum,e)=>sum+e.cents,0)/100).toFixed(2)});
+   return json(200,{items:items.map(show),page:shown.page,pages:shown.pages,total:(total/100).toFixed(2)});
   }
   if(req.method==='POST'&&path==='/api/expenses'){
    const body=await read();
    const title=String(body.title??'').trim();
    const amount=cents(body.amount??'');
-   if(!title){log();return json(400,{error:'Enter a title'})}
-   const accepted=pick('R2',amount>0,amount>=0,()=>[[number(0)]]);
+   // A request marks a defect only when that defect alone changes the outcome,
+   // so a blank title with an amount of 0 or an invalid amount marks nothing.
+   const named=!!title||(amount>0?pick('R1',false,true,()=>[[untitled,number(amount/100)]]):on.has('R1'));
+   if(!named){log();return json(400,{error:'Enter a title'})}
+   const accepted=amount>0||(amount===0&&(title?pick('R2',false,true,()=>[[number(0)]]):on.has('R2')));
    log();
    if(!accepted)return json(400,{error:invalid});
    expenses.push({id:++id,title,cents:amount});
@@ -121,7 +162,8 @@ export function start(record=()=>{}) {
    return json(200,show(target));
   }
   if(target&&req.method==='DELETE'){
-   expenses=pick('R7',expenses.filter(e=>e!==target),expenses.filter(e=>e.title!==target.title),()=>[[text(target.title)]]);
+   const older=expenses[expenses.indexOf(target)-1];
+   expenses=pick('R7',expenses.filter(e=>e!==target),expenses.filter(e=>e!==target&&e!==older),()=>[cite(older)]);
    log();
    return json(200,{ok:true});
   }

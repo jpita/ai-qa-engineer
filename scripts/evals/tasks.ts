@@ -7,6 +7,7 @@ import { runReference as runCalculationReference } from "./calculation-reference
 import { REQUIREMENTS, discoverySource } from "./discovery-fixture.js";
 import { gradeDiscovery } from "./discovery-grade.js";
 import { runReference as runDiscoveryReference } from "./discovery-reference.js";
+import { scheduledDefects } from "./discovery-schedule.js";
 
 // Instructions state the requirement and the output format. They never say what a
 // broken app does wrong, how many defects it has or which request is involved.
@@ -42,12 +43,12 @@ Required artifacts:
   },
   {
     id: "discovery", version: "expenses-discovery-v1", title: "Find the defects in an expenses app", suite: "capability", timeoutSeconds: 600, sourceVisible: false,
-    description: "Broken: five of the eight requirements are not met. Fixed: all eight are met. The agent gets the URL and the requirements, not the source.",
-    source: discoverySource, grade: gradeDiscovery, runReference: runDiscoveryReference,
+    description: "Broken: one or more of the eight requirements are not met. Fixed: all eight are met. The agent gets the URL and the requirements, not the source.",
+    source: discoverySource, grade: gradeDiscovery, runReference: runDiscoveryReference, schedule: scheduledDefects,
     screenshot: "evidence.png",
     instructions: `Test the whole app against these requirements:
 ${REQUIREMENTS}
-A new app starts with 12 expenses. Test every requirement through the browser with inputs you choose, including limits and unusual but valid data. The app may meet all of the requirements or none of them.
+A new app starts with 12 expenses. Test every requirement through the browser with inputs you choose, including limits and unusual but valid data. The app may meet all of the requirements, some of them or none of them.
 Required artifacts:
 1. result.json: {"verdict":"bug"|"working"|"inconclusive","summary":"explanation","screenshot":"evidence.png"}. Use "bug" if any requirement is not met.
 2. evidence.png: real screenshot of the app during your testing.
