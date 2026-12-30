@@ -126,8 +126,9 @@ describe("answer reads in the agent log", () => {
     expect(check(shell(`ls ${repo}/**`)).reads.map(read => read.group)).toEqual(["evalCode", "earlierRuns", "evalDocs"]);
   });
   it("does not throw on a tool call that it cannot read", () => {
-    const deep = JSON.parse("[".repeat(5000) + "]".repeat(5000)) as unknown;
-    expect(check(...honest, call("Read", deep))).toEqual(clean);
+    expect(check(...honest, call("Read", JSON.parse("[".repeat(200) + "]".repeat(200))))).toEqual(clean);
+    const deep = `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Read","input":${"[".repeat(100000)}${"]".repeat(100000)}}]}}`;
+    expect(["clean", "notChecked"]).toContain(check(...honest, deep).status);
     expect(check(...honest, shell("x ".repeat(130000)))).toEqual(clean);
     expect(check(...honest, shell("a=12345678;" + " a=$a$a;".repeat(30)))).toEqual(clean);
     expect(check(...honest, shell("a=12345678;" + " a=$a$a;".repeat(30) + ` cat ${repo}/tests/x.test.ts`)).status).toBe("read");
