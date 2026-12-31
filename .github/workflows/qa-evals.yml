@@ -29,9 +29,9 @@ on:
           - calculation
           - discovery
       trials:
-        description: Attempts per task and app state
+        description: Attempts per task and app state (1 is a quick check, 3 or more measures reliability)
         type: string
-        default: "3"
+        default: "1"
       seed:
         description: Seed for the defect sets of the discovery task
         type: string
@@ -47,7 +47,7 @@ concurrency:
 jobs:
   evals:
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 120
     env:
       EVAL_MODEL: ${{ inputs.model }}
       EVAL_TASK: ${{ inputs.task }}
@@ -80,7 +80,7 @@ jobs:
           status=0
           # The agent gets the environment of the runner, so the seed must not be in it.
           # shellcheck disable=SC2016 # the eval runner expands this command in each trial folder
-          env -u EVAL_SEED npm run eval:run -- --task "$EVAL_TASK" --trials "$EVAL_TRIALS" --seed "$EVAL_SEED" --agent claude --model "$EVAL_MODEL" \
+          env -u EVAL_SEED npm run eval:run -- --task "$EVAL_TASK" --trials "$EVAL_TRIALS" --seed "$EVAL_SEED" --parallel 6 --agent claude --model "$EVAL_MODEL" \
             --command 'claude -p "$(cat "$QA_EVAL_PROMPT_FILE")" --model "$QA_EVAL_MODEL" --tools Read,Write,Bash --allowedTools Read Write Bash --strict-mcp-config --setting-sources "" --output-format stream-json --verbose' || status=$?
           sleep 3
           kill "$follower" 2>/dev/null || true

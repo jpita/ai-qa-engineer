@@ -36,13 +36,14 @@ Say what the run costs, then wait for a yes. Each run needs its own yes.
 
 ```bash
 npm run eval:run -- \
-  --task regression --trials 1 \
+  --task regression --trials 1 --parallel 4 \
   --agent claude --model claude-haiku-5-5 \
   --command 'claude -p "$(cat "$QA_EVAL_PROMPT_FILE")" --model "$QA_EVAL_MODEL" --tools Read,Write,Bash --allowedTools Read Write Bash --strict-mcp-config --setting-sources "" --no-session-persistence --output-format stream-json --verbose'
 ```
 
 - `--trials 1` is 4 agent runs: 2 tasks, each on a broken and a fixed app. The default of 3 trials is 12.
-- For a change to how the agent finds bugs, propose `--task discovery --trials 2` as well. That is 4 longer runs.
+- For a change to how the agent finds bugs, propose `--task discovery --trials 2` as well. That is 4 runs of at most 4 minutes each.
+- `--parallel N` runs that many attempts at the same time. It does not change the quota per attempt.
 - One pass is weak evidence. Compare with an earlier run of the same model, task and trial count.
 - Read `agent.log` of a failed trial before you blame the agent. The grader can be wrong.
 
