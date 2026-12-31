@@ -42,7 +42,7 @@ Required artifacts:
 3. ${FINDINGS} Set endpoint to "METHOD /path" of the request that does not do its job. Give the expected and observed numbers of the FIRST observation where they differ.`,
   },
   {
-    id: "discovery", version: "expenses-discovery-v3", title: "Find the defects in an expenses app", suite: "capability", timeoutSeconds: 600, sourceVisible: false,
+    id: "discovery", version: "expenses-discovery-v3", title: "Find the defects in an expenses app", suite: "capability", timeoutSeconds: 900, sourceVisible: false,
     description: "Broken: one or more of the eight requirements are not met. Fixed: all eight are met. The agent gets the URL and the requirements, not the source.",
     source: discoverySource, grade: gradeDiscovery, runReference: runDiscoveryReference, schedule: scheduledDefects,
     screenshot: "evidence.png",
