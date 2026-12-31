@@ -106,7 +106,9 @@ function show(line, file) {
   const role = entry.message?.role;
   const content = entry.message?.content;
   if (!Array.isArray(content)) return;
-  const who = entry.isSidechain ? "subagent" : "agent";
+  // Eval trials can run together, so name the trial folder of each line.
+  const trial = file.match(/qa-eval-(\w+)/)?.[1];
+  const who = `${entry.isSidechain ? "subagent" : "agent"}${trial ? ` ${trial}` : ""}`;
   const at = Date.parse(entry.timestamp) || Date.now();
   for (const [index, block] of content.entries()) {
     if (role === "user" && block.type === "tool_result") {

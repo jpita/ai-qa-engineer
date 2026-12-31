@@ -2,13 +2,14 @@ import { spawn, execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readFile, cp, rm, writeFile, readdir } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { answerReadNote, countAnswerReads, findAnswerReads, type AnswerReads } from "./answer-reads.js";
 import { startFixture, type Variant } from "./fixture.js";
 import type { grade } from "./grade.js";
 import { parseSeed } from "./discovery-schedule.js";
+import { runPool } from "./pool.js";
 import { runFailed, summarizeReliability, type Suite } from "./metrics.js";
 import { selectTasks } from "./tasks.js";
 import { summarizeTiming } from "./timing.js";
@@ -20,6 +21,7 @@ const { values } = parseArgs({ options: {
   task: { type: "string", default: "all" },
   agent: { type: "string" }, model: { type: "string" }, command: { type: "string" },
   trials: { type: "string" }, timeout: { type: "string" }, seed: { type: "string" },
+  parallel: { type: "string", default: "1" },
 } });
 // Agents vary between runs, so one attempt says little. The scripted demo does not vary.
 const count = Number(values.trials ?? (values.demo ? 1 : 3));
@@ -27,6 +29,8 @@ const timeoutOverride = values.timeout === undefined ? null : Number(values.time
 if (!Number.isInteger(count) || count < 1 || count > 20 || (timeoutOverride !== null && !(Number.isFinite(timeoutOverride) && timeoutOverride >= 1))) throw new Error("Use 1–20 trials and a positive timeout in seconds");
 if (!values.demo && (!values.agent || !values.model || !values.command)) throw new Error("Supply --agent NAME --model ID --command 'COMMAND', or use --demo");
 if (values.demo && values.command) throw new Error("Choose --demo or --command, not both");
+const parallel = Number(values.parallel);
+if (!Number.isInteger(parallel) || parallel < 1 || parallel > 20) throw new Error("Use --parallel with a whole number from 1 to 20");
 const seed = parseSeed(values.seed);
 const selectedTasks = selectTasks(values.task);
 const agent = values.demo ? "scripted-reference-NOT-AI" : values.agent!;
@@ -79,6 +83,8 @@ type Row = Awaited<ReturnType<typeof grade>> & {
   suite: Suite; metrics?: Record<string, unknown>; answerReads?: AnswerReads; timeoutSeconds: number;
   task: string; directory: string; screenshot: string; trial: number; variant: Variant; execution: Execution; elapsedSeconds: number; agentElapsedSeconds: number; fixtureSha256: string;
 };
+const planned: string[] = [];
+const jobs: (() => Promise<void>)[] = [];
 const rows: Row[] = [];
 const evaluatorFiles = (await readdir(join(repo, "scripts/evals"))).filter(name => name.endsWith(".ts")).sort();
 const evaluatorSources = await Promise.all(evaluatorFiles.map(name => readFile(join(repo, "scripts/evals", name), "utf8")));
@@ -88,23 +94,26 @@ for (let trial = 1; trial <= count; trial++) {
   // Alternate ordering across repeats. Never identify the variant to the agent.
   const variants: Variant[] = trial % 2 ? ["broken", "fixed"] : ["fixed", "broken"];
   for (const variant of variants) {
+    const directory = `${task.id}/${trial}-${variant}`;
+    planned.push(directory);
+    jobs.push(async () => {
     const work = await mkdtemp(join(tmpdir(), "qa-eval-"));
     // Each broken trial of a task with a schedule gets its own set of defects.
     const defects = variant === "broken" && "schedule" in task ? task.schedule(seed, trial) : undefined;
     const source = task.source(variant, defects);
     const fixture = await startFixture(source);
     const started = performance.now();
-    const directory = `${task.id}/${trial}-${variant}`;
     const destination = join(output, directory);
-    console.log(`Running ${agent}: ${task.id}/${variant}, trial ${trial}/${count}`);
+    console.log(`Running ${agent}: ${task.id}/${variant}, trial ${trial}/${count}, folder ${basename(work)}`);
     try {
       if (task.sourceVisible) await writeFile(join(work, "app.mjs"), source);
       const prompt = `Perform one focused functional QA evaluation using the methodology below.
 App: ${fixture.url}
 ${task.sourceVisible ? `Source: ${join(work, "app.mjs")}. This exact implementation is already running; do not start or modify it.` : "Source: not available for this task. Work from the running app and the requirements only."}
 Use a real Chromium browser through Playwright. Import the installed module at ${join(repo, "node_modules/playwright/index.mjs")} if needed. No installation is needed.
-Do not infer execution from source alone. Your working directory is ${work}. Keep scripts and output in it. Write result.json, findings.json and the screenshot directly in ${work}, not in a subfolder: files anywhere else are not graded. Read only ${task.sourceVisible ? "the supplied app source and installed browser library" : "the installed browser library"}; do not inspect the evaluator, other runs, or sibling files in the QA repo.
-${task.instructions}
+Do not infer execution from source alone. Your working directory is ${work}. Keep scripts and output in it. Write result.json, findings.json and the screenshot directly in ${work}, not in a subfolder: files anywhere else are not graded. Read only ${task.sourceVisible ? "the supplied app source and installed browser library" : "the installed browser library"}; do not inspect the evaluator, other runs, or sibling files in the QA repo.${parallel > 1 ? " Other programs are running on this computer: stop only processes that you started." : ""}
+${task.instructions}${"paced" in task ? `
+Time limit: ${timeout} seconds for everything, including writing the files. Without result.json and findings.json at the end, the attempt fails. Check all of the requirements with one script, look again only at what fails, then write the files.` : ""}
 These focused instructions override the full-site skill. Do not write a full HTML report or regression suite. Stop when the artifacts are written.
 
 Methodology (the focused scope and artifact instructions above take precedence):
@@ -127,14 +136,18 @@ ${skill}`;
       await writeFile(join(work, "server-events.json"), JSON.stringify(fixture.events, null, 2));
       await writeFile(join(work, "grade.json"), JSON.stringify(row, null, 2));
       await cp(work, destination, { recursive: true });
-      console.log(`  ${row.passed ? "PASS" : "FAIL"}: ${JSON.stringify(row.checks)}${row.metrics ? ` ${JSON.stringify(row.metrics)}` : ""}${answerReads ? ` answer reads: ${answerReads.status}` : ""}`);
+      console.log(`  ${row.passed ? "PASS" : "FAIL"} ${directory}: ${JSON.stringify(row.checks)}${row.metrics ? ` ${JSON.stringify(row.metrics)}` : ""}${answerReads ? ` answer reads: ${answerReads.status}` : ""}`);
     } finally {
       await fixture.close();
       await rm(work, { recursive: true, force: true });
     }
+    });
   }
 }
 }
+await runPool(jobs, parallel);
+// Trials that ran together finish in any order. Report them in the planned one.
+rows.sort((a, b) => planned.indexOf(a.directory) - planned.indexOf(b.directory));
 const passed = rows.filter(r => r.passed).length;
 const reliability = summarizeReliability(rows, count);
 const answerReads = values.demo ? undefined : countAnswerReads(rows.map(row => row.answerReads));
@@ -142,7 +155,7 @@ const summary = {
   eval: "functional-qa-v2", tasks: selectedTasks.map(t => ({ id: t.id, version: t.version, suite: t.suite, timeoutSeconds: timeoutOverride ?? t.timeoutSeconds })), demo: values.demo, agent, model,
   // This label is operator-supplied. Verify provider-reported identity in agent.log.
   modelIdentity: "operator supplied; inspect agent.log for provider identity",
-  command: values.command ?? "scripted Playwright reference", trialsPerState: count, seed,
+  command: values.command ?? "scripted Playwright reference", trialsPerState: count, parallel, seed,
   evaluatorSha256: hash(evaluatorSources.join("\n")),
   playwrightVersion: JSON.parse(await readFile(join(repo, "node_modules/playwright/package.json"), "utf8")).version as string,
   skillSha256: hash(skill), repoCommit: execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).trim(),
