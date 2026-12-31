@@ -10,7 +10,7 @@ The app is the fixture. The QA agent is what we grade. All task data is syntheti
 
 `profile` and `calculation` are the **regression** suite: small checks of one stated requirement. They should pass almost every time, and one miss fails the run. `discovery` is the **capability** suite: the agent gets a URL and the requirements, without the source or the number of defects. It must find the defects itself. A low score there is a starting point, so it does not fail the run. Move a task to the regression suite in `tasks.ts` when it passes reliably, and move it back if the model you use cannot hold it.
 
-The instructions never say what a broken app does wrong. Scores from tasks marked `v1` came from instructions that did, so do not compare them with `v2`. For `discovery`, `v1` also had an app that rejected valid amounts such as `.5` and could stall a test script, so do not compare those scores either.
+The instructions never say what a broken app does wrong. Scores from tasks marked `v1` came from instructions that did, so do not compare them with `v2`. For `discovery`, `v1` also had an app that rejected valid amounts such as `.5` and could stall a test script, so do not compare those scores either. `discovery` is now `v3`: the `v2` rules did not say that spaces around an amount are ignored, so correct agents reported it and failed on the fixed app.
 
 All tasks have broken and fixed variants. The fixed variants measure false alarms. No external app, CV or job history is needed.
 

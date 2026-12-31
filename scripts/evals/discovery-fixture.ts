@@ -13,7 +13,7 @@ export const MISSING_WORDS = ["missing", "unreachable", "skipped", "skips", "ski
   "not accessible", "left out", "dropped"];
 
 export const REQUIREMENTS = `R1. An expense needs a title. Without one the app shows an error and adds nothing.
-R2. An amount must be greater than 0 and at most 100000, with at most two decimals. It is written with digits and at most one decimal point, such as 5, 0.5 or .5. Anything else shows an error and adds nothing.
+R2. An amount must be greater than 0 and at most 100000, with at most two decimals. It is written with digits and at most one decimal point, such as 5, 0.5 or .5; spaces before or after it are ignored. Anything else shows an error and adds nothing.
 R3. The list shows the newest expense first, five per page. Next and Previous together reach every expense.
 R4. Search finds every expense whose title contains the text, ignoring upper and lower case.
 R5. The total is the sum of every expense in the app, whatever the search or page.
