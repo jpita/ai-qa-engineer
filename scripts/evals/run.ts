@@ -10,7 +10,7 @@ import { startFixture, type Variant } from "./fixture.js";
 import type { grade } from "./grade.js";
 import { parseSeed } from "./discovery-schedule.js";
 import { runPool } from "./pool.js";
-import { runFailed, summarizeReliability, type Suite } from "./metrics.js";
+import { bugLine, countBugs, runFailed, summarizeReliability, type Suite } from "./metrics.js";
 import { selectTasks } from "./tasks.js";
 import { summarizeTiming } from "./timing.js";
 
@@ -23,8 +23,8 @@ const { values } = parseArgs({ options: {
   trials: { type: "string" }, timeout: { type: "string" }, seed: { type: "string" },
   parallel: { type: "string", default: "1" },
 } });
-// Agents vary between runs, so one attempt says little. The scripted demo does not vary.
-const count = Number(values.trials ?? (values.demo ? 1 : 3));
+// One eval is one attempt by one agent on each app. Ask for more to see how much the agent varies.
+const count = Number(values.trials ?? 1);
 const timeoutOverride = values.timeout === undefined ? null : Number(values.timeout);
 if (!Number.isInteger(count) || count < 1 || count > 20 || (timeoutOverride !== null && !(Number.isFinite(timeoutOverride) && timeoutOverride >= 1))) throw new Error("Use 1–20 trials and a positive timeout in seconds");
 if (!values.demo && (!values.agent || !values.model || !values.command)) throw new Error("Supply --agent NAME --model ID --command 'COMMAND', or use --demo");
@@ -150,6 +150,7 @@ await runPool(jobs, parallel);
 rows.sort((a, b) => planned.indexOf(a.directory) - planned.indexOf(b.directory));
 const passed = rows.filter(r => r.passed).length;
 const reliability = summarizeReliability(rows, count);
+const bugs = countBugs(rows);
 const answerReads = values.demo ? undefined : countAnswerReads(rows.map(row => row.answerReads));
 const summary = {
   eval: "functional-qa-v2", tasks: selectedTasks.map(t => ({ id: t.id, version: t.version, suite: t.suite, timeoutSeconds: timeoutOverride ?? t.timeoutSeconds })), demo: values.demo, agent, model,
@@ -160,7 +161,7 @@ const summary = {
   playwrightVersion: JSON.parse(await readFile(join(repo, "node_modules/playwright/package.json"), "utf8")).version as string,
   skillSha256: hash(skill), repoCommit: execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).trim(),
   workingTreeDirty: execFileSync("git", ["status", "--porcelain"], { cwd: repo, encoding: "utf8" }).trim().length > 0,
-  passed, total: rows.length, score: 100 * passed / rows.length, answerReads, reliability, rows,
+  passed, total: rows.length, score: 100 * passed / rows.length, bugs, answerReads, reliability, rows,
   timing: summarizeTiming(rows, (performance.now() - runStarted) / 1000),
   byTask: Object.fromEntries(selectedTasks.map(task => {
     const selected = rows.filter(row => row.task === task.id);
@@ -175,6 +176,8 @@ await writeFile(join(output, "summary.json"), JSON.stringify(summary, null, 2));
 const escape = (s: string) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;");
 const percent = (value: number) => `${(100 * value).toFixed(0)}%`;
 const { k } = reliability;
+// With one attempt these rates only repeat the result.
+const rates = (text: string) => k > 1 ? text : "";
 // Name what a discovery trial missed or wrongly reported, not only that it failed.
 const detail = (row: Row) => {
   if (!row.metrics) return "";
@@ -190,12 +193,13 @@ const seconds = (value: number | null) => value === null ? "N/A" : `${value.toFi
 await writeFile(join(output, "report.html"), `<!doctype html><html lang="en"><meta charset="utf-8"><title>Functional QA evals</title>
 <style>body{font:17px system-ui;max-width:950px;margin:50px auto;padding:20px}table{border-collapse:collapse;width:100%}td,th{padding:12px;text-align:left;border-bottom:1px solid #ddd}img{max-width:640px;width:100%}code{background:#eee;padding:3px}</style>
 <h1>Functional QA evals</h1><p>${escape(agent)} / ${escape(model)}</p>
-<p><strong>${summary.score.toFixed(0)}% — ${passed}/${rows.length} trials passed</strong></p>
-<table aria-label="Reliability"><tr><th>Task</th><th>App state</th><th>Suite</th><th>Passed</th><th>pass@${k}</th><th>pass^${k}</th></tr>
-${reliability.states.map(s => `<tr><td>${s.task}</td><td>${s.variant}</td><td>${s.suite}</td><td>${s.passed}/${s.total}</td><td>${percent(s.passAtK)}</td><td>${percent(s.passHatK)}</td></tr>`).join("")}
-${reliability.suites.map(s => `<tr><th>${s.suite} average</th><td></td><td></td><td>${percent(s.passRate)}</td><td>${percent(s.passAtK)}</td><td>${percent(s.passHatK)}</td></tr>`).join("")}</table>
-<p>pass@${k}: at least one of ${k} trials passes. pass^${k}: all ${k} pass.${k < 3 ? " Run at least 3 trials to measure reliability." : ""}</p>
-<table aria-label="Timing summary"><tr><th>Timing metric</th><th>Duration</th></tr>
+${bugs ? `<h2>Discovery: ${bugLine(bugs)}</h2>
+` : ""}<p><strong>${summary.score.toFixed(0)}% — ${passed}/${rows.length} trials passed</strong></p>
+<table aria-label="Reliability"><tr><th>Task</th><th>App state</th><th>Suite</th><th>Passed</th>${rates(`<th>pass@${k}</th><th>pass^${k}</th>`)}</tr>
+${reliability.states.map(s => `<tr><td>${s.task}</td><td>${s.variant}</td><td>${s.suite}</td><td>${s.passed}/${s.total}</td>${rates(`<td>${percent(s.passAtK)}</td><td>${percent(s.passHatK)}</td>`)}</tr>`).join("")}
+${reliability.suites.map(s => `<tr><th>${s.suite} average</th><td></td><td></td><td>${percent(s.passRate)}</td>${rates(`<td>${percent(s.passAtK)}</td><td>${percent(s.passHatK)}</td>`)}</tr>`).join("")}</table>
+${rates(`<p>pass@${k}: at least one of ${k} trials passes. pass^${k}: all ${k} pass.</p>
+`)}<table aria-label="Timing summary"><tr><th>Timing metric</th><th>Duration</th></tr>
 <tr><td>Total run time (through completed trials)</td><td>${seconds(summary.timing.wallSeconds)}</td></tr>
 <tr><td>Total agent time</td><td>${seconds(summary.timing.totalAgentSeconds)}</td></tr>
 <tr><td>Average / median agent time per trial</td><td>${seconds(summary.timing.averageAgentSeconds)} / ${seconds(summary.timing.medianAgentSeconds)}</td></tr>
@@ -210,5 +214,5 @@ ${rows.map(r => `<tr><td>${r.task}</td><td>${r.trial}</td><td>${r.variant}</td><
 <p>*Trial time runs from a ready fixture through grading; excludes artifact copying and fixture cleanup.</p>
 <p>Pass requires correct diagnosis, task-specific browser checks, matching observations, the expected report, a PNG artifact, and successful agent exit.</p>
 <p>Evidence checks establish structural consistency. A human must still inspect screenshot relevance and report clarity. Browser request headers are evidence for cooperative agents, not a tamper-proof boundary.</p></html>`);
-console.log(`\n${values.demo ? "DEMO (not an AI score)" : agent}: ${passed}/${rows.length} passed (${summary.score.toFixed(0)}%)\n${reliability.states.map(s => `  ${s.task}/${s.variant}: ${s.passed}/${s.total}, pass@${k} ${percent(s.passAtK)}, pass^${k} ${percent(s.passHatK)}`).join("\n")}\nRun time: ${seconds(summary.timing.wallSeconds)}; average agent time: ${seconds(summary.timing.averageAgentSeconds)}\nReport: ${join(output, "report.html")}`);
+console.log(`\n${values.demo ? "DEMO (not an AI score)" : agent}: ${passed}/${rows.length} passed (${summary.score.toFixed(0)}%)\n${bugs ? `Discovery: ${bugLine(bugs)}\n` : ""}${reliability.states.map(s => `  ${s.task}/${s.variant}: ${s.passed}/${s.total}${rates(`, pass@${k} ${percent(s.passAtK)}, pass^${k} ${percent(s.passHatK)}`)}`).join("\n")}\nRun time: ${seconds(summary.timing.wallSeconds)}; average agent time: ${seconds(summary.timing.averageAgentSeconds)}\nReport: ${join(output, "report.html")}`);
 if (runFailed(rows, values.demo)) process.exitCode = 1;

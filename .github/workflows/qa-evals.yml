@@ -29,7 +29,7 @@ on:
           - calculation
           - discovery
       trials:
-        description: Attempts per task and app state (1 is a quick check, 3 or more measures reliability)
+        description: Attempts per task and app state (1 is one eval, more shows how much the agent varies)
         type: string
         default: "1"
       seed:
@@ -126,12 +126,15 @@ jobs:
             const summary = JSON.parse(fs.readFileSync(path.join(root, runs[runs.length - 1], "summary.json"), "utf8"));
             const percent = (value) => `${(100 * value).toFixed(0)}%`;
             const { k, states, suites } = summary.reliability;
+            const rates = (text) => k > 1 ? text : "";
+            const bugs = summary.bugs;
+            if (bugs) lines.push(`- **Bugs found: ${bugs.found} of ${bugs.planted}. False alarms: ${bugs.falseAlarms}.**${bugs.withoutReport ? ` Attempts without a valid report: ${bugs.withoutReport}.` : ""}`);
             lines.push(`- Seed of the defect sets: \`${summary.seed}\``);
             lines.push(`- Result: ${summary.passed} of ${summary.total} trials passed`);
             if (summary.answerReads) lines.push(`- Answer reads: ${summary.answerReads.clean} clean, ${summary.answerReads.read} named an answer file, ${summary.answerReads.notChecked} not checked`);
-            for (const suite of suites) lines.push(`- ${suite.suite}: pass rate ${percent(suite.passRate)}, pass@${k} ${percent(suite.passAtK)}, pass^${k} ${percent(suite.passHatK)}`);
-            lines.push("", `| Task | App state | Suite | Passed | pass@${k} | pass^${k} |`, "| --- | --- | --- | --- | --- | --- |");
-            for (const state of states) lines.push(`| ${state.task} | ${state.variant} | ${state.suite} | ${state.passed} of ${state.total} | ${percent(state.passAtK)} | ${percent(state.passHatK)} |`);
+            for (const suite of suites) lines.push(`- ${suite.suite}: pass rate ${percent(suite.passRate)}${rates(`, pass@${k} ${percent(suite.passAtK)}, pass^${k} ${percent(suite.passHatK)}`)}`);
+            lines.push("", `| Task | App state | Suite | Passed |${rates(` pass@${k} | pass^${k} |`)}`, `| --- | --- | --- | --- |${rates(" --- | --- |")}`);
+            for (const state of states) lines.push(`| ${state.task} | ${state.variant} | ${state.suite} | ${state.passed} of ${state.total} |${rates(` ${percent(state.passAtK)} | ${percent(state.passHatK)} |`)}`);
             const missed = summary.rows.filter((row) => row.metrics && !row.passed);
             if (missed.length > 0) {
               lines.push("", "| Discovery trial | Seeded | Found | Missed | Values not cited | False alarms | Not tried | Malformed findings |", "| --- | --- | --- | --- | --- | --- | --- | --- |");

@@ -204,8 +204,8 @@ evidence. This checks the evaluation tools; it does not measure an AI model.
 | Score a full QA pass against known bugs | [Conduit scoring](docs/EVALS.md#score-a-full-qa-pass-on-conduit) |
 | Inspect scores, evidence, and timings | [Local reports](docs/EVALS.md#timings-in-the-report) |
 
-Each task runs three times by default, and the report shows how often all three
-attempts pass. The tasks do not score report quality or the generated test code.
+One eval is one attempt by one agent. The report shows how many of the planted
+bugs it found and how many false alarms it raised. The tasks do not score report quality or the generated test code.
 
 ## Documentation
 

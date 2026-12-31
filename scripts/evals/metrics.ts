@@ -46,6 +46,27 @@ export function summarizeReliability(rows: ScoredTrial[], trials: number) {
   return { k, states, suites };
 }
 
+export interface BugTrial {
+  checks: Record<string, boolean>;
+  metrics?: Record<string, unknown>;
+}
+
+// The main result of the discovery task: the planted bugs that the agent found and
+// the bugs that it reported but that are not there. Undefined when that task did not run.
+// An attempt without a valid report has no false alarms either, so it is counted apart.
+export function countBugs(rows: BugTrial[]) {
+  const scored = rows.filter(row => row.metrics);
+  if (!scored.length) return undefined;
+  const sum = (count: (metrics: Record<string, unknown>) => number) => scored.reduce((total, row) => total + count(row.metrics!), 0);
+  return {
+    planted: sum(m => m.defects as number), found: sum(m => (m.found as string[]).length), falseAlarms: sum(m => (m.falseAlarms as string[]).length),
+    withoutReport: scored.filter(row => !row.checks.resultSchema || !row.checks.findingsSchema).length,
+  };
+}
+
+export const bugLine = (bugs: NonNullable<ReturnType<typeof countBugs>>) =>
+  `found ${bugs.found} of ${bugs.planted} planted bugs, ${bugs.falseAlarms} false alarm${bugs.falseAlarms === 1 ? "" : "s"}${bugs.withoutReport ? `, ${bugs.withoutReport} without a valid report` : ""}`;
+
 // Regression tasks must hold. Capability tasks are a target to climb towards, so
 // a miss there is a score, not a broken build. An agent that never ran is an error.
 export function runFailed(rows: ScoredTrial[], demo: boolean): boolean {
