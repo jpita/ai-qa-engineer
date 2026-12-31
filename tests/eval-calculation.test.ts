@@ -95,7 +95,7 @@ describe("silent calculation evaluator", () => {
     } finally { await fixture.close(); }
   });
   it("selects independent tasks and fails on unknown names", () => {
-    expect(selectTasks("all").map(t => t.id)).toEqual(["profile", "calculation", "discovery"]);
+    expect(selectTasks("all").map(t => t.id)).toEqual(["profile", "calculation", "discovery", "bookings", "checkout", "backend", "frontend"]);
     expect(selectTasks("regression").map(t => t.id)).toEqual(["profile", "calculation"]);
     expect(selectTasks("calculation")).toHaveLength(1);
     expect(() => selectTasks("typo")).toThrow("Unknown task");

@@ -532,8 +532,9 @@ describe("eval instructions", () => {
       expect(task.instructions).not.toMatch(/exactly one|(PUT|POST|DELETE|GET) \/api/);
     }
   });
-  it("keeps the discovery source away from the agent", () => {
-    expect(selectTasks("capability").map(t => t.id)).toEqual(["discovery"]);
-    expect(selectTasks("discovery")[0]!.sourceVisible).toBe(false);
+  it("keeps the source of the running apps away from the agent", () => {
+    expect(selectTasks("capability").map(t => t.id)).toEqual(["discovery", "bookings", "checkout", "backend", "frontend"]);
+    expect(selectTasks("ui").map(t => t.id)).toEqual(["discovery", "bookings", "checkout"]);
+    for (const task of selectTasks("ui")) expect(task.sourceVisible, task.id).toBe(false);
   });
 });

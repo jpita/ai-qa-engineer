@@ -51,8 +51,8 @@ export interface BugTrial {
   metrics?: Record<string, unknown>;
 }
 
-// The main result of the discovery task: the planted bugs that the agent found and
-// the bugs that it reported but that are not there. Undefined when that task did not run.
+// The main result of the capability tasks: the planted bugs that the agent found and
+// the bugs that it reported but that are not there. Undefined when none of them ran.
 // An attempt without a valid report has no false alarms either, so it is counted apart.
 export function countBugs(rows: BugTrial[]) {
   const scored = rows.filter(row => row.metrics);

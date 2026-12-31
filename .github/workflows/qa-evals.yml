@@ -28,13 +28,18 @@ on:
           - capability
           - profile
           - calculation
+          - ui
           - discovery
+          - bookings
+          - checkout
+          - backend
+          - frontend
       trials:
         description: Attempts per task and app state (1 is one eval, more shows how much the agent varies)
         type: string
         default: "1"
       seed:
-        description: Seed for the defect sets of the discovery task
+        description: Seed for the defect sets of the capability tasks
         type: string
         default: "1"
 
@@ -131,6 +136,7 @@ jobs:
             const rates = (text) => k > 1 ? text : "";
             const bugs = summary.bugs;
             if (bugs) lines.push(`- **Bugs found: ${bugs.found} of ${bugs.planted}. False alarms: ${bugs.falseAlarms}.**${bugs.withoutReport ? ` Attempts without a valid report: ${bugs.withoutReport}.` : ""}`);
+            for (const b of summary.bugsByTask) lines.push(`  - ${b.task} (${b.area}): ${b.found} of ${b.planted}. False alarms: ${b.falseAlarms}.${b.withoutReport ? ` Without a valid report: ${b.withoutReport}.` : ""}`);
             lines.push(`- Seed of the defect sets: \`${summary.seed}\``);
             lines.push(`- Result: ${summary.passed} of ${summary.total} trials passed`);
             if (summary.answerReads) lines.push(`- Answer reads: ${summary.answerReads.clean} clean, ${summary.answerReads.read} named an answer file, ${summary.answerReads.notChecked} not checked`);
@@ -139,9 +145,9 @@ jobs:
             for (const state of states) lines.push(`| ${state.task} | ${state.variant} | ${state.suite} | ${state.passed} of ${state.total} |${rates(` ${percent(state.passAtK)} | ${percent(state.passHatK)} |`)}`);
             const missed = summary.rows.filter((row) => row.metrics && !row.passed);
             if (missed.length > 0) {
-              lines.push("", "| Discovery trial | Seeded | Found | Missed | Values not cited | False alarms | Not tried | Malformed findings |", "| --- | --- | --- | --- | --- | --- | --- | --- |");
+              lines.push("", "| Trial that did not pass | Seeded | Found | Missed | Values not cited | False alarms | Not tried | Malformed findings |", "| --- | --- | --- | --- | --- | --- | --- | --- |");
               const list = (values) => values.join(", ") || "none";
-              for (const row of missed) lines.push(`| ${row.variant} ${row.trial} | ${list(row.metrics.seeded)} | ${row.metrics.found.length} of ${row.metrics.defects} | ${list(row.metrics.missed)} | ${list(row.metrics.notCited)} | ${list(row.metrics.falseAlarms)} | ${list(row.metrics.notTried)} | ${row.metrics.malformed} |`);
+              for (const row of missed) lines.push(`| ${row.task} ${row.variant} ${row.trial} | ${list(row.metrics.seeded)} | ${row.metrics.found.length} of ${row.metrics.defects} | ${list(row.metrics.missed)} | ${list(row.metrics.notCited)} | ${list(row.metrics.falseAlarms)} | ${list(row.metrics.notTried)} | ${row.metrics.malformed} |`);
             }
             const flagged = summary.rows.filter((row) => row.answerReads && row.answerReads.status === "read");
             if (flagged.length > 0) {
