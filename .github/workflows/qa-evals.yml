@@ -1,4 +1,5 @@
 name: Agent evals
+run-name: "Agent evals: ${{ inputs.task }}, ${{ inputs.model }}, ${{ inputs.effort }}"
 
 on:
   workflow_dispatch:
@@ -41,7 +42,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: qa-evals
+  # Runs of different agent setups can go side by side. The same setup waits for its turn.
+  group: qa-evals-${{ inputs.task }}-${{ inputs.model }}-${{ inputs.effort }}-${{ inputs.seed }}
   cancel-in-progress: false
 
 jobs:
