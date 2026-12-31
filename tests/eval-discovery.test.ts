@@ -3,7 +3,7 @@ import { chromium } from "playwright";
 import { describe, expect, it } from "vitest";
 import { BLANK_WORDS, MISSING_WORDS, SEEDED, activeDefects, discoverySource } from "../scripts/evals/discovery-fixture.js";
 import { gradeDiscoveryClaims, mentions } from "../scripts/evals/discovery-grade.js";
-import { startFixture, type Event, type EvidenceValue, type Variant } from "../scripts/evals/fixture.js";
+import { fixtureSource, startFixture, type Event, type EvidenceValue, type Variant } from "../scripts/evals/fixture.js";
 import { selectTasks, tasks } from "../scripts/evals/tasks.js";
 
 const VALUES: Record<string, EvidenceValue[]> = {
@@ -133,6 +133,11 @@ describe("defect discovery evaluator", () => {
     expect(mentions("one of them", { number: 1 })).toBe(false);
     for (const text of ["amount:5", "Amount: 5", "Total:5.00"]) expect(mentions(text, { number: 5 }), text).toBe(true);
     for (const text of ["12:05", "at 9:05", "1:5"]) expect(mentions(text, { number: 5 }), text).toBe(false);
+  });
+  it("reads an amount without a leading digit", () => {
+    for (const text of ["Save .5 on Parking", "amount `.5`", '".50"', "amount:.5", ".5"]) expect(mentions(text, { number: 0.5 }), text).toBe(true);
+    for (const text of ["1.5", "1.2.5", "v2.5", "R6.5", "5", "0,.5"]) expect(mentions(text, { number: 0.5 }), text).toBe(false);
+    expect(mentions("Save .5 on Parking", { number: 5 })).toBe(false);
   });
   it("matches text as whole words", () => {
     for (const text of ["Search for c", 'Search for "c" finds 3', "c"]) expect(mentions(text, { text: "c" }), text).toBe(true);
@@ -435,6 +440,63 @@ describe("expenses fixture", () => {
 });
 
 describe("expenses page", () => {
+  it.each(["broken", "fixed"] as const)("accepts every way to write a valid amount (%s)", async variant => {
+    const fixture = await startFixture(discoverySource(variant));
+    const post = (amount: string) => fetch(`${fixture.url}/api/expenses`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: "Format", amount }) });
+    try {
+      for (const [amount, stored] of [[".5", "0.50"], [".05", "0.05"], ["5.", "5.00"], ["0.5", "0.50"], [" 5 ", "5.00"]] as const) {
+        expect((await post(amount)).status, amount).toBe(201);
+        const { items } = await (await fetch(`${fixture.url}/api/expenses`)).json() as List;
+        expect(items[0]!.amount, amount).toBe(stored);
+      }
+      for (const amount of [".", "", ".005", "1.2.3", "+5", "-5", "1e2", "1,5"]) expect((await post(amount)).status, amount).toBe(400);
+    } finally { await fixture.close(); }
+  });
+  it("lets a test script read the response of every change", async () => {
+    const fixture = await startFixture(discoverySource("fixed"));
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage();
+      await page.goto(fixture.url);
+      await expect.poll(() => page.locator("#list li").count()).toBe(5);
+      const body = async (method: string, action: () => Promise<unknown>) => {
+        const [response] = await Promise.all([page.waitForResponse(r => r.request().method() === method), action()]);
+        return Promise.race([response.json(), new Promise((_, reject) => setTimeout(() => reject(new Error(`${method} body never arrived`)), 2000))]);
+      };
+      const press = (name: string) => page.getByRole("button", { name, exact: true }).first().click();
+      const status = () => page.locator("p[role=status]").innerText();
+      await page.getByLabel("Title", { exact: true }).fill("Read me");
+      await page.getByLabel("Amount", { exact: true }).fill("1.5");
+      expect(await body("POST", () => press("Add expense"))).toEqual({ ok: true });
+      await expect.poll(status).toBe("Added");
+      expect(await body("PUT", () => press("Save"))).toMatchObject({ title: "Read me", amount: "1.50" });
+      await expect.poll(status).toBe("Saved");
+      expect(await body("DELETE", () => press("Delete"))).toEqual({ ok: true });
+      await expect.poll(status).toBe("Deleted");
+      await page.getByLabel("Title", { exact: true }).fill("Bad");
+      await page.getByLabel("Amount", { exact: true }).fill("0");
+      expect(await body("POST", () => press("Add expense"))).toHaveProperty("error");
+      await expect.poll(status).toContain("Enter an amount");
+    } finally {
+      await browser.close();
+      await fixture.close();
+    }
+  }, 20_000);
+  it("lets a test script read the response of a profile save", async () => {
+    const fixture = await startFixture(fixtureSource("fixed"));
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage();
+      await page.goto(fixture.url);
+      await page.locator('#bio[data-loaded="true"]').fill("New bio");
+      const [response] = await Promise.all([page.waitForResponse(r => r.request().method() === "PUT"), page.getByRole("button", { name: "Save" }).click()]);
+      const body = await Promise.race([response.json(), new Promise((_, reject) => setTimeout(() => reject(new Error("PUT body never arrived")), 2000))]);
+      expect(body).toEqual({ bio: "New bio" });
+    } finally {
+      await browser.close();
+      await fixture.close();
+    }
+  }, 20_000);
   it("goes back one page with one click after the last page becomes empty", async () => {
     const fixture = await startFixture(discoverySource("fixed"));
     const browser = await chromium.launch();

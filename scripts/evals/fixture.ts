@@ -31,6 +31,7 @@ fetch('/api/profile').then(r=>r.json()).then(p=>{field.value=p.bio;field.dataset
 document.querySelector('form').onsubmit=async e=>{
   e.preventDefault();
   const r=await fetch('/api/profile',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({bio:field.value})});
+  await r.text();
   document.querySelector('[role=status]').textContent=r.ok?'Saved':'Save failed';
 };
 </script></html>`)};

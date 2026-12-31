@@ -57,5 +57,5 @@ describe("defect schedule", () => {
         await rm(directory, { recursive: true, force: true });
       }
     }
-  });
+  }, 30_000); // Two full browser runs: about 4 s alone, more next to the other tests.
 });
