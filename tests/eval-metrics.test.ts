@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { passRates, runFailed, summarizeReliability, type ScoredTrial } from "../scripts/evals/metrics.js";
+import { bugLine, countBugs, passRates, runFailed, summarizeReliability, type ScoredTrial } from "../scripts/evals/metrics.js";
 
 const trials = (task: string, suite: ScoredTrial["suite"], outcomes: boolean[], exitCode = 0): ScoredTrial[] =>
   outcomes.map(passed => ({ task, suite, variant: "broken", passed, execution: { exitCode, timedOut: false } }));
@@ -36,5 +36,22 @@ describe("eval reliability", () => {
     expect(runFailed(trials("c", "capability", [false, false], 1), false)).toBe(true);
     expect(runFailed(trials("c", "capability", [true, false]), true)).toBe(true);
     expect(runFailed([], false)).toBe(true);
+  });
+});
+
+describe("bugs found", () => {
+  const valid = { resultSchema: true, findingsSchema: true };
+  const trial = (defects: number, found: string[], falseAlarms: string[] = [], checks = valid) => ({ checks, metrics: { defects, found, falseAlarms } });
+  it("counts planted bugs found and false alarms over the broken and the fixed app", () => {
+    const bugs = countBugs([trial(4, ["R1", "R3"], ["R2"]), trial(0, [], ["R5"]), { checks: valid }])!;
+    expect(bugs).toEqual({ planted: 4, found: 2, falseAlarms: 2, withoutReport: 0 });
+    expect(bugLine(bugs)).toBe("found 2 of 4 planted bugs, 2 false alarms");
+  });
+  it("says when an attempt left no valid report, so that no false alarms is not read as a good result", () => {
+    const bugs = countBugs([trial(4, ["R1"], ["R2"]), trial(0, [], [], { resultSchema: false, findingsSchema: false })])!;
+    expect(bugLine(bugs)).toBe("found 1 of 4 planted bugs, 1 false alarm, 1 without a valid report");
+  });
+  it("has no result when the discovery task did not run", () => {
+    expect(countBugs([{ checks: valid }])).toBeUndefined();
   });
 });

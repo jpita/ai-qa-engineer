@@ -33,7 +33,7 @@ npm run eval:demo -- --task regression
 npm run eval:demo -- --task all --trials 3
 ```
 
-The default is `all`. One attempt means one fresh run per selected task and state: six trials for `all`, or two for a single task. Three attempts across all tasks produce 18 trials.
+The default is `all`. One eval is one attempt by one agent, and that is the default: one fresh run per selected task and state, so six trials for `all` or two for a single task.
 
 The runner generates only the selected implementation in a fresh temporary working folder, with a fresh app instance for every trial. The agent receives its URL, source, requirement and the QA skill; for `discovery` it does not receive the source. It is not told whether the app is broken or fixed. Broken/fixed order alternates across attempts. Both implementations live in the same repo revision; separate branches are unnecessary.
 
@@ -71,7 +71,7 @@ Other CLIs use the same task and output contract via `--command`. They must supp
 | `--agent NAME` | Label for the agent setup; required outside demo mode. |
 | `--model ID` | Model label, also exposed as `QA_EVAL_MODEL`; required outside demo mode. Your command must pass it to the CLI. |
 | `--command 'COMMAND'` | Noninteractive shell command, run from each fresh trial folder; required outside demo mode. |
-| `--trials N` | Attempts **per task per state**, from 1 to 20; default 3, or 1 with `--demo`. Total = `selected tasks × 2 × N`. |
+| `--trials N` | Attempts **per task per state**, from 1 to 20; default 1. Total = `selected tasks × 2 × N`. |
 | `--seed N` | Whole number from 1 to 4294967295; default 1. Sets which defects are on in each broken `discovery` trial. The same seed gives the same sets in every run. |
 | `--timeout SECONDS` | Positive time limit for each agent command. The default comes from the task: 180 for `profile` and `calculation`, 240 for `discovery`. Does not limit the scripted demo. |
 | `--parallel N` | Trials that run at the same time, from 1 to 20; default 1. The GitHub workflow uses 6. Each trial keeps its own folder, app and port, but they share the computer, so agent times can be longer. The model quota per trial does not change. |
@@ -117,7 +117,8 @@ Each of the eight requirements has one seeded defect. A broken app has 3 to 5 of
 The trial number and the seed set which defects are on:
 
 - Trials come in pairs: 1 and 2, 3 and 4, and so on. Each pair splits the eight defects into two sets, so each defect is on in exactly one trial of the pair.
-- Use an even number of trials. With an odd number, the defects of the last trial are on one more time than the others. The default is 3 trials.
+- The default is 1 trial, so it plants four of the eight defects, and the same four every time with the same seed. Change `--seed` to plant another set, or use `--trials 2` to cover all eight.
+- For more than one trial, use an even number. With an odd number, the defects of the last trial are on one more time than the others.
 - The same seed gives the same sets in every run, on every machine. The default seed is 1. `--seed` changes the sets.
 - With seed 1, trial 1 has R1, R3, R7 and R8 on, and trial 2 has R2, R4, R5 and R6.
 - A finding for a requirement whose defect is off in that trial is a false alarm.
@@ -226,20 +227,22 @@ Limits of the check:
 
 ## Comparing agents
 
-Score = fully passing trials / attempted trials × 100.
+The main result of a `discovery` eval is the number of planted bugs that the agent found, such as `found 2 of 4 planted bugs, 0 false alarms`. Read it at the top of the report, in the output of the runner and in the workflow summary, or as `bugs` in `summary.json`. False alarms count on the broken and on the fixed app. An attempt without a valid report is named, because it cannot have false alarms.
 
-The report also shows, for each task and app state and as an average per suite:
+The pass score is stricter: fully passing trials / attempted trials × 100. A trial that finds 3 of 4 bugs does not pass.
+
+With more than one attempt, the report also shows, for each task and app state and as an average per suite:
 
 - **pass@3**: at least one of three trials passes. Use it when someone can simply run the agent again.
 - **pass^3**: all three trials pass. Use it when the agent must work every time. An agent that passes 75% of its trials passes three in a row only about 42% of the time.
 
-With more than three trials, both are estimated from every group of three. With fewer, the report uses the number of trials you ran and says so.
+With more than three trials, both are estimated from every group of three. With two, the report shows pass@2 and pass^2.
 
 The broken `discovery` trials do not have the same defects on. There, pass@3 means that the agent passed with at least one of the sets. It does not mean that the agent can find every defect. Read `found` and `missed` of each trial.
 
 With one attempt on a single task, scores are 0%, 50%, or 100%. Always reporting a bug can score at most 50%; a correct guess without browser evidence scores zero.
 
-The default is three fresh attempts per task and state (18 trials with all tasks, six with one). The local runner alternates broken/fixed order across attempts. Read the [answer-read numbers](#did-the-agent-read-the-answers) before you trust a score. Keep the skill, evaluator and fixture hashes, seed, number of trials, browser version, tools, timeout and permissions constant. The broken `discovery` trials differ in which defects are on, so compare the same trial numbers with the same seed. Record CLI versions and reasoning settings alongside each comparison. The summary records those hashes, the seed, browser version, model labels, command, repo commit, dirty-worktree flag, time limit, durations and checks. Model labels are operator-supplied: confirm the actual provider identity in `agent.log` and reject silent fallbacks. Token/cost normalization is not implemented yet.
+An agent gives different results on different attempts, so do not call one agent better than another after a small difference in one eval. The local runner alternates broken/fixed order across attempts. Read the [answer-read numbers](#did-the-agent-read-the-answers) before you trust a score. Keep the skill, evaluator and fixture hashes, seed, number of trials, browser version, tools, timeout and permissions constant. The broken `discovery` trials differ in which defects are on, so compare the same trial numbers with the same seed. Record CLI versions and reasoning settings alongside each comparison. The summary records those hashes, the seed, browser version, model labels, command, repo commit, dirty-worktree flag, time limit, durations and checks. Model labels are operator-supplied: confirm the actual provider identity in `agent.log` and reject silent fallbacks. Token/cost normalization is not implemented yet.
 
 Use `byTask` and trial rows to inspect each task separately; an aggregate score can hide a regression. Use separate columns for broken-state detection and fixed-state false alarms, plus overall pass rate and runtime. A higher score here means better performance **on these selected tasks**, not a generally better QA agent. Repeat trials and add diverse scenarios before drawing broader conclusions.
 
@@ -287,7 +290,7 @@ Two more known bugs are debatable, so missing them does not lower the score. Mat
 - `scripts/evals/discovery-grade.ts`: defects found, missed and wrongly reported.
 - `scripts/evals/discovery-reference.ts`: scripted check of every seeded requirement.
 - `scripts/evals/conduit-known.ts`, `conduit-grade.ts`: known Conduit bugs and the full-pass scorer.
-- `scripts/evals/metrics.ts`: pass@k, pass^k and the exit code rule.
+- `scripts/evals/metrics.ts`: bugs found, pass@k, pass^k and the exit code rule.
 - `scripts/evals/answer-reads.ts`: answer files named by the tool calls in `agent.log`.
 - `scripts/evals/tasks.ts`: shared task selection, instructions and artifact contracts.
 - `scripts/evals/artifacts.ts`: shared file and screenshot checks.
