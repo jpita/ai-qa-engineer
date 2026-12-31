@@ -10,7 +10,7 @@ The app is the fixture. The QA agent is what we grade. All task data is syntheti
 
 `profile` and `calculation` are the **regression** suite: small checks of one stated requirement. They should pass almost every time, and one miss fails the run. `discovery` is the **capability** suite: the agent gets a URL and the requirements, without the source or the number of defects. It must find the defects itself. A low score there is a starting point, so it does not fail the run. Move a task to the regression suite in `tasks.ts` when it passes reliably, and move it back if the model you use cannot hold it.
 
-The instructions never say what a broken app does wrong. Scores from tasks marked `v1` came from instructions that did, so do not compare them with `v2`. For `discovery`, `v1` also had an app that rejected valid amounts such as `.5` and could stall a test script, so do not compare those scores either.
+The instructions never say what a broken app does wrong. Scores from tasks marked `v1` came from instructions that did, so do not compare them with `v2`. For `discovery`, `v1` also had an app that rejected valid amounts such as `.5` and could stall a test script, so do not compare those scores either. `discovery` is now `v3`: the `v2` rules did not say that spaces around an amount are ignored, so correct agents reported it and failed on the fixed app. `v3` also gives each attempt 15 minutes instead of 10.
 
 All tasks have broken and fixed variants. The fixed variants measure false alarms. No external app, CV or job history is needed.
 
@@ -73,7 +73,7 @@ Other CLIs use the same task and output contract via `--command`. They must supp
 | `--command 'COMMAND'` | Noninteractive shell command, run from each fresh trial folder; required outside demo mode. |
 | `--trials N` | Attempts **per task per state**, from 1 to 20; default 3, or 1 with `--demo`. Total = `selected tasks × 2 × N`. |
 | `--seed N` | Whole number from 1 to 4294967295; default 1. Sets which defects are on in each broken `discovery` trial. The same seed gives the same sets in every run. |
-| `--timeout SECONDS` | Positive time limit for each agent command. The default comes from the task: 180 for `profile` and `calculation`, 600 for `discovery`. Does not limit the scripted demo. |
+| `--timeout SECONDS` | Positive time limit for each agent command. The default comes from the task: 180 for `profile` and `calculation`, 900 for `discovery`. Does not limit the scripted demo. |
 
 The local runner does not source `scripts/models.env`; the CLI command and model selection are explicit.
 
