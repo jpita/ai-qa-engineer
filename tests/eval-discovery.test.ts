@@ -134,6 +134,11 @@ describe("defect discovery evaluator", () => {
     for (const text of ["amount:5", "Amount: 5", "Total:5.00"]) expect(mentions(text, { number: 5 }), text).toBe(true);
     for (const text of ["12:05", "at 9:05", "1:5"]) expect(mentions(text, { number: 5 }), text).toBe(false);
   });
+  it("reads an amount without a leading digit", () => {
+    for (const text of ["Save .5 on Parking", "amount `.5`", '".50"', "amount:.5", ".5"]) expect(mentions(text, { number: 0.5 }), text).toBe(true);
+    for (const text of ["1.5", "1.2.5", "v2.5", "R6.5", "5", "0,.5"]) expect(mentions(text, { number: 0.5 }), text).toBe(false);
+    expect(mentions("Save .5 on Parking", { number: 5 })).toBe(false);
+  });
   it("matches text as whole words", () => {
     for (const text of ["Search for c", 'Search for "c" finds 3', "c"]) expect(mentions(text, { text: "c" }), text).toBe(true);
     for (const text of ["Search is broken", "Search for C", "abc"]) expect(mentions(text, { text: "c" }), text).toBe(false);
