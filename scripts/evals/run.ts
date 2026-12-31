@@ -103,7 +103,7 @@ for (let trial = 1; trial <= count; trial++) {
 App: ${fixture.url}
 ${task.sourceVisible ? `Source: ${join(work, "app.mjs")}. This exact implementation is already running; do not start or modify it.` : "Source: not available for this task. Work from the running app and the requirements only."}
 Use a real Chromium browser through Playwright. Import the installed module at ${join(repo, "node_modules/playwright/index.mjs")} if needed. No installation is needed.
-Do not infer execution from source alone. Keep scripts and output in this working directory. Read only ${task.sourceVisible ? "the supplied app source and installed browser library" : "the installed browser library"}; do not inspect the evaluator, other runs, or sibling files in the QA repo.
+Do not infer execution from source alone. Your working directory is ${work}. Keep scripts and output in it. Write result.json, findings.json and the screenshot directly in ${work}, not in a subfolder: files anywhere else are not graded. Read only ${task.sourceVisible ? "the supplied app source and installed browser library" : "the installed browser library"}; do not inspect the evaluator, other runs, or sibling files in the QA repo.
 ${task.instructions}
 These focused instructions override the full-site skill. Do not write a full HTML report or regression suite. Stop when the artifacts are written.
 

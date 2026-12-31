@@ -13,7 +13,7 @@ export const MISSING_WORDS = ["missing", "unreachable", "skipped", "skips", "ski
   "not accessible", "left out", "dropped"];
 
 export const REQUIREMENTS = `R1. An expense needs a title. Without one the app shows an error and adds nothing.
-R2. An amount must be greater than 0 and at most 100000, with at most two decimals. Anything else shows an error and adds nothing.
+R2. An amount must be greater than 0 and at most 100000, with at most two decimals. It is written with digits and at most one decimal point, such as 5, 0.5 or .5. Anything else shows an error and adds nothing.
 R3. The list shows the newest expense first, five per page. Next and Previous together reach every expense.
 R4. Search finds every expense whose title contains the text, ignoring upper and lower case.
 R5. The total is the sum of every expense in the app, whatever the search or page.
@@ -36,6 +36,8 @@ export function activeDefects(variant: Variant, active: readonly string[] = SEED
   return variant === "broken" ? pool.filter(id => active.includes(id)) : [];
 }
 
+// The page reads the body of every response. Chromium does not finish a request with an
+// unread body, so a test script that waits for that body would hang.
 export function discoverySource(variant: Variant, active: readonly string[] = SEEDED): string {
   const html = `<!doctype html><html lang="en"><meta charset="utf-8"><title>Team expenses</title>
 <style>body{font:18px system-ui;max-width:760px;margin:40px auto;padding:24px}label{margin-right:12px}input{padding:6px}button{padding:6px 12px}li{margin:10px 0}li input{width:90px}</style>
@@ -50,7 +52,7 @@ export function discoverySource(variant: Variant, active: readonly string[] = SE
 let page=1,search='';
 const $=s=>document.querySelector(s);
 const status=text=>{$('[role=status]').textContent=text};
-const send=(method,path,body)=>fetch(path,{method,headers:{'Content-Type':'application/json'},body:body&&JSON.stringify(body)});
+const send=async(method,path,body)=>{const r=await fetch(path,{method,headers:{'Content-Type':'application/json'},body:body&&JSON.stringify(body)});return {ok:r.ok,data:await r.json()}};
 async function load(){
  const data=await (await fetch('/api/expenses?page='+page+'&search='+encodeURIComponent(search))).json();
  page=data.page;
@@ -58,7 +60,7 @@ async function load(){
   const row=document.createElement('li');row.dataset.id=item.id;
   const title=document.createElement('strong');title.textContent=item.title;
   const amount=document.createElement('input');amount.value=item.amount;amount.setAttribute('aria-label','Amount for '+item.title);
-  const save=document.createElement('button');save.textContent='Save';save.onclick=async()=>{const r=await send('PUT','/api/expenses/'+item.id,{amount:amount.value});await load();status(r.ok?'Saved':(await r.json()).error)};
+  const save=document.createElement('button');save.textContent='Save';save.onclick=async()=>{const r=await send('PUT','/api/expenses/'+item.id,{amount:amount.value});await load();status(r.ok?'Saved':r.data.error)};
   const remove=document.createElement('button');remove.textContent='Delete';remove.onclick=async()=>{await send('DELETE','/api/expenses/'+item.id);await load();status('Deleted')};
   row.append(title,' ',amount,' ',save,' ',remove);return row;
  }));
@@ -66,7 +68,7 @@ async function load(){
  $('#total').textContent=data.total;document.body.dataset.loads=Number(document.body.dataset.loads||0)+1;
 }
 $('#add').onsubmit=async e=>{e.preventDefault();const r=await send('POST','/api/expenses',{title:$('#title').value,amount:$('#amount').value});
- if(r.ok){page=1;$('#title').value='';$('#amount').value=''}await load();status(r.ok?'Added':(await r.json()).error)};
+ if(r.ok){page=1;$('#title').value='';$('#amount').value=''}await load();status(r.ok?'Added':r.data.error)};
 $('#find').onsubmit=async e=>{e.preventDefault();search=$('#search').value;page=1;await load();status('Search done')};
 $('#previous').onclick=async()=>{page--;await load();status('')};
 $('#next').onclick=async()=>{page++;await load();status('')};
@@ -78,7 +80,7 @@ const html=${JSON.stringify(html)};
 const seed=[['Taxi','18.40'],['Hotel Lisbon','212.00'],['Team lunch','64.75'],['Printer paper','12.30'],['Train to Porto','31.50'],['Taxi','22.10'],['Conference ticket','149.00'],['Coffee beans','16.80'],['USB cable','9.99'],['Parking','7.50'],['Client dinner','88.20'],['Monitor stand','35.00']];
 const invalid='Enter an amount greater than 0 and at most 100000, with at most two decimals';
 // Above the limit a number no longer holds every cent, so the fixed app would store a wrong amount.
-const cents=text=>{const value=/^\\d+(\\.\\d{1,2})?$/.test(String(text).trim())?Math.round(Number(text)*100):NaN;return value<=10000000?value:NaN};
+const cents=text=>{const value=/^(\\d+(\\.\\d{0,2})?|\\.\\d{1,2})$/.test(String(text).trim())?Math.round(Number(text)*100):NaN;return value<=10000000?value:NaN};
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const number=value=>({number:value});
 const text=value=>({text:value});
