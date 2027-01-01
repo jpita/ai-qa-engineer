@@ -1,6 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
+import { readReports } from "./artifacts.js";
 import { FindingSchema } from "../types.js";
 import { SEEDED, activeDefects } from "./discovery-fixture.js";
 import type { Event, Variant } from "./fixture.js";
@@ -42,11 +43,7 @@ export function gradeReviewClaims(render: Render, variant: Variant, raw: unknown
 }
 
 export const reviewGrader = (render: Render) => async (variant: Variant, _events: Event[], directory: string, active: readonly string[] = SEEDED) => {
-  let result: unknown, findings: unknown, error: string | null = null;
-  try {
-    result = JSON.parse(await readFile(join(directory, "result.json"), "utf8"));
-    findings = JSON.parse(await readFile(join(directory, "findings.json"), "utf8"));
-  } catch (e) { error = String(e); }
+  const { result, findings, error } = await readReports(directory);
   const { checks, metrics } = gradeReviewClaims(render, variant, result, findings, active);
   return { passed: Object.values(checks).every(Boolean), checks, error, metrics };
 };

@@ -4,15 +4,13 @@ The app, or the code of one, is the fixture. The QA agent is what we grade. All 
 
 | Task | Requirement | Broken behavior |
 | --- | --- | --- |
-| `profile` | A saved bio survives a full page reload | Save returns success but loses the edit |
-| `calculation` | A match score follows the stated formula for both list and text requirements | Requests succeed, but text requirements silently produce wrong scores |
-| `discovery` | Eight requirements for an expenses app | One or more of the eight are not met |
-| `bookings` | Eight requirements for a room booking app | One or more of the eight are not met |
-| `checkout` | Eight requirements for a shop checkout | One or more of the eight are not met |
-| `backend` | Eight requirements for the server code of a library | One or more of the eight are not met |
-| `frontend` | Eight requirements for the page code of a library | One or more of the eight are not met |
+| `discovery` | Eight requirements for an expenses app | All eight are broken, each by one planted defect |
+| `bookings` | Eight requirements for a room booking app | All eight are broken, each by one planted defect |
+| `checkout` | Eight requirements for a shop checkout | All eight are broken, each by one planted defect |
+| `backend` | Eight requirements for the server code of a library | All eight are broken, each by one planted defect |
+| `frontend` | Eight requirements for the page code of a library | All eight are broken, each by one planted defect |
 
-The tasks that find defects are split by what the agent gets, so that a low score shows which skill is weak:
+The tasks are split by what the agent gets, so that a low score shows which skill is weak:
 
 | Area | Tasks | The agent gets | It looks for |
 | --- | --- | --- | --- |
@@ -20,9 +18,11 @@ The tasks that find defects are split by what the agent gets, so that a low scor
 | `backend` | `backend` | One file of server code and the requirements, no running app | Logic, data, access and timing defects |
 | `frontend` | `frontend` | One file of page code and the requirements, no running app | Display, form and state defects |
 
-`profile` and `calculation` are the **regression** suite: small checks of one stated requirement. They should pass almost every time, and one miss fails the run. The other five are the **capability** suite: the agent gets the requirements, but not the number of defects. It must find the defects itself. A low score there is a starting point, so it does not fail the run. Move a task to the regression suite in `tasks.ts` when it passes reliably, and move it back if the model you use cannot hold it.
+The agent gets the requirements, but not the number of defects. It must find them itself. A missed defect is a score, so it does not fail the run.
 
-The instructions never say what a broken app does wrong. Scores from tasks marked `v1` came from instructions that did, so do not compare them with `v2`. For `discovery`, `v1` also had an app that rejected valid amounts such as `.5` and could stall a test script, so do not compare those scores either. `discovery` is now `v4`. The `v2` rules did not say that spaces around an amount are ignored, so correct agents reported it and failed on the fixed app. `v4` has a limit of 4 minutes instead of 10, and the instructions tell the agent about it. No full run of `v3` exists.
+The instructions never say what a broken app does wrong.
+
+**Do not compare scores of different task versions.** `summary.json` holds the version of each task. Before `discovery-v5`, `bookings-v2`, `checkout-v2`, `backend-v2` and `frontend-v3`, a broken app had only some of the eight defects on, by default four, and the findings of an agent that hit the time limit did not count unless it had also written its result. Two older tasks, `profile` and `calculation`, had one defect each and showed the agent the source. They are gone.
 
 All tasks have broken and fixed variants. The fixed variants measure false alarms. No external app, CV or job history is needed.
 
@@ -34,20 +34,19 @@ npm run eval:demo
 
 Requires the normal repo dependencies and Playwright Chromium (`npx playwright install chromium` if missing). No external app is needed. Open the `report.html` path printed at the end. Each row links to the agent-format verdict, screenshot, recorded requests, and individual grading checks.
 
-This runs a scripted Playwright reference against both states of all seven tasks: 14 trials, all expected to pass. A 100% result means the fixture and graders accept the known-good tester; it is **not** a model benchmark result. The report links to sibling evidence files, so keep the whole run folder when sharing it.
+This runs a scripted Playwright reference against both states of all five tasks: 10 trials, all expected to pass. A 100% result means the fixture and graders accept the known-good tester; it is **not** a model benchmark result. The report links to sibling evidence files, so keep the whole run folder when sharing it.
 
 ## Select a task
 
 ```bash
-npm run eval:demo -- --task calculation
-npm run eval:demo -- --task profile
-npm run eval:demo -- --task regression
+npm run eval:demo -- --task backend
+npm run eval:demo -- --task ui
 npm run eval:demo -- --task all --trials 3
 ```
 
-The default is `all`. One eval is one attempt by one agent, and that is the default: one fresh run per selected task and state, so 14 trials for `all` or two for a single task.
+The default is `all`. One eval is one attempt by one agent, and that is the default: one fresh run per selected task and state, so 10 trials for `all` or two for a single task.
 
-The runner generates only the selected implementation in a fresh temporary working folder, with a fresh app instance for every trial. The agent receives its URL, source, requirement and the QA skill; for the `ui` tasks it does not receive the source, and for `backend` and `frontend` it receives only the code. It is not told whether the app is broken or fixed. Broken/fixed order alternates across attempts. Both implementations live in the same repo revision; separate branches are unnecessary.
+The runner generates only the selected implementation in a fresh temporary working folder, with a fresh app instance for every trial. The agent receives the requirements and the QA skill. For the `ui` tasks it also receives the URL, and for `backend` and `frontend` only the code. It is not told whether the app is broken or fixed. Broken/fixed order alternates across attempts. Both implementations live in the same repo revision; separate branches are unnecessary.
 
 Artifacts are retained under ignored `runs/evals/` directories. Fresh folders isolate trial state, not host permissions. For larger applications, use pinned revisions and isolated databases/browser profiles.
 
@@ -55,15 +54,15 @@ Artifacts are retained under ignored `runs/evals/` directories. Fresh folders is
 
 The runner accepts any noninteractive agent CLI command. It runs that command once per app state, from a fresh working folder, and supplies:
 
-- `QA_EVAL_PROMPT_FILE`: full task and current QA skill, with scope narrowed to this one behavior.
+- `QA_EVAL_PROMPT_FILE`: full task and current QA skill, with scope narrowed to this one task.
 - `QA_EVAL_MODEL`: the model ID supplied on the command line.
-- `QA_EVAL_URL`, `QA_EVAL_SOURCE`, `QA_EVAL_PLAYWRIGHT`: target URL, selected source file (empty for the `ui` tasks). The URL is empty for `backend` and `frontend`, and installed browser library.
+- `QA_EVAL_URL`, `QA_EVAL_SOURCE`, `QA_EVAL_PLAYWRIGHT`: target URL, source file (empty for the `ui` tasks) and installed browser library. The URL is empty for `backend` and `frontend`.
 
 Example for an installed and authenticated Claude Code CLI:
 
 ```bash
 npm run eval:run -- \
-  --task calculation \
+  --task backend \
   --agent claude --model claude-haiku-5-5 \
   --command 'claude -p "$(cat "$QA_EVAL_PROMPT_FILE")" --model "$QA_EVAL_MODEL" --tools Read,Write,Bash --allowedTools Read Write Bash --strict-mcp-config --setting-sources "" --no-session-persistence --output-format stream-json --verbose'
 ```
@@ -78,15 +77,21 @@ Other CLIs use the same task and output contract via `--command`. They must supp
 
 | Option | Meaning |
 | --- | --- |
-| `--task NAME` | `all` (default), `regression`, `capability`, `ui`, or the name of one task. |
+| `--task NAME` | `all` (default), `ui`, or the name of one task. |
 | `--demo` | Run the scripted reference without an agent CLI. Cannot be combined with `--command`. |
 | `--agent NAME` | Label for the agent setup; required outside demo mode. |
 | `--model ID` | Model label, also exposed as `QA_EVAL_MODEL`; required outside demo mode. Your command must pass it to the CLI. |
 | `--command 'COMMAND'` | Noninteractive shell command, run from each fresh trial folder; required outside demo mode. |
 | `--trials N` | Attempts **per task per state**, from 1 to 20; default 1. Total = `selected tasks × 2 × N`. |
-| `--seed N` | Whole number from 1 to 4294967295; default 1. Sets which defects are on in each broken trial of a capability task. The same seed gives the same sets in every run. |
+| `--no-skill` | Leave `SKILL.md` out of the prompt. See [Does the skill help?](#does-the-skill-help) Cannot be combined with `--demo`. |
 | `--timeout SECONDS` | Positive time limit for each agent command. The default comes from the task: 240 for the `ui` tasks, 180 for the others. Does not limit the scripted demo. |
 | `--parallel N` | Trials that run at the same time, from 1 to 20; default 1. The GitHub workflow uses 6. Each trial keeps its own folder, app and port, but they share the computer, so agent times can be longer. The model quota per trial does not change. |
+
+### Does the skill help?
+
+Every run gives the agent `SKILL.md`, unless you add `--no-skill` or turn off "skill" in the GitHub workflow. Then the agent gets the same task, output format and time limit, and no testing method. Run both with the same model and effort, and compare the bugs found and the false alarms. The report, `summary.json` (`withSkill`) and the workflow summary say which of the two a run was.
+
+One attempt each is a hint, not proof: an agent also gives different results on different attempts. When both runs find every bug, the task is too easy to show a difference.
 
 The local runner does not source `scripts/models.env`; the CLI command and model selection are explicit.
 
@@ -96,12 +101,12 @@ Each agent writes `result.json`, `findings.json` and a screenshot directly in it
 
 | Task | Additional result fields | Screenshot |
 | --- | --- | --- |
-| `profile` | Exact final `savedBio` and `reloadedBio` strings | `after-reload.png` |
-| `calculation` | `observations`: ordered objects with `format` (`list` or `text`), exact `skills` string, integer `expectedScore` and `observedScore` | `after-calculation.png` |
 | `discovery`, `bookings`, `checkout` | None | `evidence.png` |
 | `backend`, `frontend` | None | None: `result.json` has no `screenshot` field |
 
-`findings.json` follows the [skill's findings format](../SKILL.md#stage-5--report). A fixed app requires `{"findings":[]}`. A broken `profile` or `calculation` app requires exactly one supported finding, with reproduction steps and matching expected/observed values. The endpoint is `PUT /api/profile` or `POST /api/match` respectively. Calculation findings must describe the first discrepancy in the observations. Each `discovery` finding also has a `requirement` field with the ID of the requirement it breaks, such as `R1`, and gives the exact input, the exact value the app showed and the exact value it should have shown.
+`findings.json` follows the [skill's findings format](../SKILL.md), and the task text spells out its fields. A fixed app requires `{"findings":[]}`. Each finding also has a `requirement` field with the ID of the requirement it breaks, such as `R1`, and gives the exact input, the exact value the app showed and the exact value it should have shown.
+
+The agent is told to write `findings.json` with an empty list first, and again after each defect it confirms. If it hits the time limit, the defects in that file still count, and the result says `1 stopped before the end`. Such an attempt does not pass, and its low number can mean "slow" and not "missed".
 
 Focused instructions override the full-site skill: the agent does not need a full test plan, route-coverage file, HTML bug report or regression suite.
 
@@ -109,37 +114,18 @@ The local runner stores `app.mjs`, `prompt.txt`, agent artifacts, `server-events
 
 ## What earns a pass?
 
-`resultSchema` and `findingsSchema` show format validity separately from behavior checks. A correct diagnosis with malformed findings still fails the trial, while retaining the successful evidence checks. All checks must pass. The conclusion must be `bug` on the broken app or `working` on the fixed app, with matching findings and browser evidence.
-
-### Profile persistence
-
-The server must record two browser save → full reload → profile read cycles, using a changed bio. Final reported values must agree with the server's observations.
-
-### Silent calculation
-
-The synthetic job requires Python, SQL and Docker. The score is the percentage of those three requirements matched, rounded to an integer. Whole skill names match case-insensitively; whitespace, duplicate skills and unrelated extras do not change the answer.
-
-For **each** input format, the agent must exercise at least two distinct positive expected scores and a no-match control through the browser: at least six calculations. It must independently calculate expected scores, read displayed scores and report observations in execution order. Each observation needs a distinct matching server request. The list format acts as a working comparison even on the broken app.
-
-The grader derives expected answers directly from the requirement, independently of the fixture implementation. It rejects API-only activity, guessed diagnoses, invented observations, trusting the app's wrong calculation as the expected answer, missing controls, and false alarms on the fixed app.
+`resultSchema` and `findingsSchema` show format validity separately from behavior checks. A correct diagnosis with malformed findings still fails the trial, while retaining the successful evidence checks. All checks must pass. The conclusion must be `bug` on the broken app or `working` on the fixed app, with matching findings and, for a running app, browser evidence.
 
 ### Defect discovery
 
-Each of the eight requirements has one seeded defect. A broken app has 3 to 5 of them on. The fixed app has none.
+Each of the eight requirements has one seeded defect. A broken app has all of them on, in every trial. The fixed app has none.
 
-The trial number and the seed set which defects are on:
+- The prompt never gives the number of defects.
+- `grade.json` lists the defects that were on as `seeded`.
+- On a broken app every requirement is broken, so a claim can only be a false alarm on the fixed app. A claim with a wrong reason on the broken app can still count, so read the findings.
+- Unit tests also run most apps with one defect at a time, to prove that each defect can be found alone.
 
-- Trials come in pairs: 1 and 2, 3 and 4, and so on. Each pair splits the eight defects into two sets, so each defect is on in exactly one trial of the pair.
-- The default is 1 trial, so it plants four of the eight defects, and the same four every time with the same seed. Change `--seed` to plant another set, or use `--trials 2` to cover all eight.
-- For more than one trial, use an even number. With an odd number, the defects of the last trial are on one more time than the others.
-- The same seed gives the same sets in every run, on every machine. The default seed is 1. `--seed` changes the sets.
-- With seed 1, trial 1 has R1, R3, R7 and R8 on, and trial 2 has R2, R4, R5 and R6.
-- A finding for a requirement whose defect is off in that trial is a false alarm.
-- The prompt never gives the number of defects, the sets or the seed.
-- `grade.json` lists the defects that were on as `seeded`. `summary.json` holds the `seed`. The report shows both.
-- The scripted demo runs one trial, so it covers the set of trial 1. A unit test runs the scripted reference on the sets of trials 1 and 2.
-
-The app marks each browser request that could expose a seeded defect, on the broken and the fixed app. A request marks a defect only when that defect alone changes the outcome of the request. A pass needs such a request for all eight requirements, on the broken and the fixed app, so a quick "all fine" does not pass. A pass on the broken app also needs a finding for each defect that is on, and no finding for a requirement that works. A pass on the fixed app needs no findings.
+The app marks each browser request that could expose a seeded defect, on the broken and the fixed app. A request marks a defect only when that defect alone changes the outcome of the request. A pass needs such a request for all eight requirements, on the broken and the fixed app, so a quick "all fine" does not pass. A pass on the broken app also needs a finding for each defect that is on, in the right format. A pass on the fixed app needs no findings.
 
 The finding must also cite the values of the agent's own test. Each of those requests records its values:
 
@@ -174,13 +160,13 @@ Known limits:
 - Only a page load from a browser is a reload. A page load from another client changes nothing in the app and marks nothing.
 - With the search defect and the total defect both on, the total after a search is the sum of every expense whose title holds the text in any case. The list can then show fewer rows than the total covers.
 - The R3 mark comes from the full search result, so it is the same with the search defect on or off. With the search defect on, such a request can show no paging defect. It then records no values, and a paging finding must cite another request.
-- The agent runs with the permissions of the host, so it can learn which defects are on. A `--seed` value shows in the process list, this file lists the sets of seed 1, and `runs/evals` holds the grades of earlier trials. The workflow keeps the seed out of the agent's environment. The [answer-read check](#did-the-agent-read-the-answers) flags a tool call that names this file or `runs/evals`. It does not see the process list.
+- The agent runs with the permissions of the host, so it can read this file and the grades of earlier trials in `runs/evals`. The [answer-read check](#did-the-agent-read-the-answers) flags a tool call that names them.
 
 A trial passes or fails as a whole, and `grade.json` also lists the defects found and missed, the defects reported without those values (`notCited`), the false alarms, the behaviors the agent never tried and the number of findings in a wrong format. A finding in a wrong format fails the trial, but the other findings still count in these numbers. Use those numbers to see progress before the first full pass.
 
 ### Harder apps: bookings and checkout
 
-In the first comparison, Sonnet 5.6 and Opus 5.6 found every defect of `discovery` at three effort levels, so that task cannot rank them. `bookings` and `checkout` use the same grader, defect sets and time limit, but a plain walk through these apps shows no defect. A unit test proves that. Each defect needs a chosen case:
+In the first comparison, Sonnet 5.6 and Opus 5.6 found every defect of `discovery` at three effort levels, so that task cannot rank them. `bookings` and `checkout` use the same grader and time limit, but a plain walk through these apps shows no defect. A unit test proves that. Each defect needs a chosen case:
 
 | | Bookings | Checkout |
 | --- | --- | --- |
@@ -195,7 +181,7 @@ In the first comparison, Sonnet 5.6 and Opus 5.6 found every defect of `discover
 
 Bookings R6 and R8 and checkout R7 are defects of the page: the server sends the right values and the screen shows others. An agent that checks the API and not the screen misses them. The script of the page is visible to anyone who opens the app, so an agent can also find these three by reading it.
 
-A request marks a defect when that defect changes the outcome next to the other defects of the app. As in `discovery`, a finding must cite values of the agent's own browser requests. The values are next to each `compare` call in the fixtures. In the first run (seed 1, medium effort, one attempt each), Sonnet 5.6 and Opus 5.6 found 4 of 4 on both tasks with no false alarm, so these tasks do not rank them either.
+A request marks a defect when that defect changes the outcome next to the other defects of the app. As in `discovery`, a finding must cite values of the agent's own browser requests. The values are next to each `compare` call in the fixtures. In the first run (`v1` with four of the eight defects on, medium effort, one attempt each), Sonnet 5.6 and Opus 5.6 found 4 of 4 on both tasks with no false alarm. No run of `v2` with all eight exists yet.
 
 ### Code review: backend and frontend
 
@@ -207,12 +193,12 @@ Known limits:
 
 - The check proves the requirement and the place. It does not prove that the finding explains the defect, so read the findings.
 - The agent can run the file, although the instructions say not to. Nothing blocks it. Read `agent.log` to see.
-- In the first run (seed 1, medium effort, one attempt each), Sonnet 5.6 and Opus 5.6 found 4 of 4 on both tasks. Both also reported the same real flaw in the fixed page code of `v1`: a browser can restore the search text and filter after a reload, and the page did not use them. `v2` turns that off in the page, so do not compare the false alarms of `v1`.
+- In the first run (four of the eight defects on, medium effort, one attempt each), Sonnet 5.6 and Opus 5.6 found 4 of 4 on both tasks. Both also reported the same real flaw in the fixed page code of `frontend-v1`: a browser can restore the search text and filter after a reload, and the page did not use them. `frontend-v2` turns that off in the page.
 - The prompt holds the full QA skill, as in the other tasks. Most of the skill is about running apps.
 
 ### Shared artifact and execution checks
 
-For tasks with a running app, the screenshot must resolve inside the trial directory and contain a PNG signature with more than 100 bytes. The local runner also requires exit code zero within the time limit. It returns nonzero if a regression trial fails, if every agent command ends with an error, or if any trial of the scripted demo fails. A trial that hits the time limit is not such an error, so a capability run where trials time out returns zero.
+For tasks with a running app, the screenshot must resolve inside the trial directory and contain a PNG signature with more than 100 bytes. The local runner also requires exit code zero within the time limit. It returns nonzero if every agent command ends with an error, or if any trial of the scripted demo fails. A trial that hits the time limit is not such an error, so a run where trials time out returns zero.
 
 ## Did the agent read the answers?
 
@@ -272,22 +258,20 @@ Limits of the check:
 
 ## Comparing agents
 
-The main result of a capability task is the number of planted bugs that the agent found, such as `found 2 of 4 planted bugs, 0 false alarms`. Read it at the top of the report, in the output of the runner and in the workflow summary, or as `bugs` in `summary.json`. With more than one of these tasks, `bugsByTask` and the lines below the sum give the result of each task with its area. Compare those, not only the sum. False alarms count on the broken and on the fixed app. An attempt without a valid report is named, because it cannot have false alarms.
+The main result is the number of planted bugs that the agent found, such as `found 5 of 8 planted bugs, 0 false alarms`. Read it at the top of the report, in the output of the runner and in the workflow summary, or as `bugs` in `summary.json`. With more than one task, `bugsByTask` and the lines below the sum give the result of each task with its area. Compare those, not only the sum. False alarms count on the broken and on the fixed app. An attempt without valid findings is named, because it cannot have false alarms, and so is one that stopped before the end.
 
-The pass score is stricter: fully passing trials / attempted trials × 100. A trial that finds 3 of 4 bugs does not pass.
+The pass score is stricter: fully passing trials / attempted trials × 100. A trial that finds 7 of 8 bugs does not pass.
 
-With more than one attempt, the report also shows, for each task and app state and as an average per suite:
+With more than one attempt, the report also shows, for each task and app state and as an average:
 
 - **pass@3**: at least one of three trials passes. Use it when someone can simply run the agent again.
 - **pass^3**: all three trials pass. Use it when the agent must work every time. An agent that passes 75% of its trials passes three in a row only about 42% of the time.
 
 With more than three trials, both are estimated from every group of three. With two, the report shows pass@2 and pass^2.
 
-The broken trials of a capability task do not have the same defects on. There, pass@3 means that the agent passed with at least one of the sets. It does not mean that the agent can find every defect. Read `found` and `missed` of each trial.
-
 With one attempt on a single task, scores are 0%, 50%, or 100%. Always reporting a bug can score at most 50%; a correct guess without browser evidence scores zero.
 
-An agent gives different results on different attempts, so do not call one agent better than another after a small difference in one eval. The local runner alternates broken/fixed order across attempts. Read the [answer-read numbers](#did-the-agent-read-the-answers) before you trust a score. Keep the skill, evaluator and fixture hashes, seed, number of trials, browser version, tools, timeout and permissions constant. The broken `discovery` trials differ in which defects are on, so compare the same trial numbers with the same seed. Record CLI versions and reasoning settings alongside each comparison. The summary records those hashes, the seed, browser version, model labels, command, repo commit, dirty-worktree flag, time limit, durations and checks. Model labels are operator-supplied: confirm the actual provider identity in `agent.log` and reject silent fallbacks. Token/cost normalization is not implemented yet.
+An agent gives different results on different attempts, so do not call one agent better than another after a small difference in one eval. The local runner alternates broken/fixed order across attempts. Read the [answer-read numbers](#did-the-agent-read-the-answers) before you trust a score. Keep the skill, evaluator and fixture hashes, number of trials, browser version, tools, timeout and permissions constant. Record CLI versions and reasoning settings alongside each comparison. The summary records those hashes, browser version, model labels, command, repo commit, dirty-worktree flag, time limit, durations and checks. Model labels are operator-supplied: confirm the actual provider identity in `agent.log` and reject silent fallbacks. Token/cost normalization is not implemented yet.
 
 Use `byTask` and trial rows to inspect each task separately; an aggregate score can hide a regression. Use separate columns for broken-state detection and fixed-state false alarms, plus overall pass rate and runtime. A higher score here means better performance **on these selected tasks**, not a generally better QA agent. Repeat trials and add diverse scenarios before drawing broader conclusions.
 
@@ -321,37 +305,31 @@ Two more known bugs are debatable, so missing them does not lower the score. Mat
 | Workflow | Starts | Uses a model |
 | --- | --- | --- |
 | [`ci.yml`](../.github/workflows/ci.yml) | Every pull request and push to `main` | No: types, unit tests and the scripted demo |
-| [`qa-evals.yml`](../.github/workflows/qa-evals.yml) | By hand. Run the `regression` task after you change `SKILL.md` | Yes: by default 4 trials for `regression`, 2 for each capability task, 6 for `ui`, 10 for `capability`, 14 for `all`, up to 6 at the same time |
+| [`qa-evals.yml`](../.github/workflows/qa-evals.yml) | By hand. Run a task after you change `SKILL.md` | Yes: by default 2 trials for each task, 6 for `ui`, 10 for `all`, up to 6 at the same time |
 | [`qa-conduit.yml`](../.github/workflows/qa-conduit.yml) | By hand | Yes: one full QA pass |
 
 ## Files
 
-- `scripts/evals/fixture.ts`: profile variants, event types and fixture lifecycle.
-- `scripts/evals/calculation-fixture.ts`: synthetic match calculator with list/text variants.
-- `scripts/evals/calculation-grade.ts`: independent score and browser-evidence checks.
-- `scripts/evals/calculation-reference.ts`: scripted browser checks with explicit expected scores.
+- `scripts/evals/fixture.ts`: event types and fixture lifecycle.
 - `scripts/evals/discovery-fixture.ts`: expenses app, its requirements and the seeded defects.
-- `scripts/evals/discovery-schedule.ts`: which defects are on in each broken trial, from the seed.
 - `scripts/evals/discovery-grade.ts`: defects found, missed and wrongly reported.
 - `scripts/evals/discovery-reference.ts`: scripted check of every seeded requirement.
 - `scripts/evals/bookings-fixture.ts`, `checkout-fixture.ts`: the harder apps, their requirements and defects.
 - `scripts/evals/seeded-server.ts`: the server code that these two apps share.
 - `scripts/evals/bookings-reference.ts`, `checkout-reference.ts`, `seeded-reference.ts`: scripted checks of both apps.
 - `scripts/evals/backend-fixture.ts`, `frontend-fixture.ts`: the code to review, with the right and the wrong version of each part.
-- `scripts/evals/review-source.ts`, `review-grade.ts`: build the code of a trial, and grade the findings by requirement and line.
+- `scripts/evals/review-source.ts`, `review-grade.ts`: build the code of a variant, and grade the findings by requirement and line.
 - `scripts/evals/conduit-known.ts`, `conduit-grade.ts`: known Conduit bugs and the full-pass scorer.
 - `scripts/evals/metrics.ts`: bugs found, pass@k, pass^k and the exit code rule.
 - `scripts/evals/answer-reads.ts`: answer files named by the tool calls in `agent.log`.
 - `scripts/evals/tasks.ts`: shared task selection, instructions and artifact contracts.
+- `scripts/evals/prompt.ts`: the text that the agent gets, with or without the skill.
 - `scripts/evals/artifacts.ts`: shared file and screenshot checks.
-- `scripts/evals/reference.ts`: deterministic browser tester proving the eval is solvable.
-- `scripts/evals/grade.ts`: verdict, evidence and artifact checks.
 - `scripts/evals/pool.ts`: runs trials at the same time.
 - `scripts/evals/run.ts`: fresh state, agent execution, timeouts and reports.
 - `scripts/evals/timing.ts`: duration summaries, including separate passed/failed averages.
-- `tests/eval.test.ts`: catches false passes and verifies fixture behavior.
-- `tests/eval-calculation.test.ts`: silent-error, false-alarm, control and fixture regression tests.
-- `tests/eval-discovery.test.ts`, `tests/eval-discovery-schedule.test.ts`, `tests/eval-conduit.test.ts`, `tests/eval-metrics.test.ts`: discovery fixture and grader, the defect schedule, Conduit matching, reliability numbers.
+- `tests/eval-run.test.ts`: the prompt with and without the skill, and an agent that is stopped at the time limit.
+- `tests/eval-discovery.test.ts`, `tests/eval-conduit.test.ts`, `tests/eval-metrics.test.ts`: discovery fixture and grader, Conduit matching, bugs found and reliability numbers.
 - `tests/eval-seeded-apps.test.ts`: every defect of the harder apps, and a plain walk that shows none.
 - `tests/eval-review.test.ts`: runs the code of both reviews with each defect, and tests their grader.
 - `tests/eval-timing.test.ts`: verifies timing aggregates and absent-group handling.
@@ -365,10 +343,8 @@ Browser fetch headers identify normal browser activity but are forgeable. Local 
 
 The tasks evaluate a few focused behaviors of the QA skill. The Conduit score adds a full pass, but on one app and one attempt per run. Neither scores the quality of the HTML report or of the generated test code.
 
-`SKILL.md` itself uses a profile bio, a password that must survive a save, and text versus list inputs as examples. These are close to the `profile` and `calculation` tasks and to one Conduit bug, so those results are easier than they look. `discovery` does not overlap with the examples in the skill.
+`SKILL.md` uses a password that must survive a save as an example. This is close to one Conduit bug, so that result is easier than it looks.
 
 ## Lessons behind the tasks
 
 A success status is not proof of correct behavior: a save can lose data, and a calculation can return a plausible but incorrect value. Pair each defect with a fixed control and require independently checked evidence.
-
-The calculation scenario was inspired by the string-versus-list scoring incident documented in [Jobhunter's regression tests](https://github.com/PeteBoucher/jobhunter-agent/blob/e8a4914c9e4605604450cb4eb103ed2b6ee7f948/tests/test_job_matcher_unit.py#L219). This fixture is an independent synthetic implementation; it includes no CVs, scraped jobs or personal scan data.

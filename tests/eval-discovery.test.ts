@@ -3,7 +3,7 @@ import { chromium } from "playwright";
 import { describe, expect, it } from "vitest";
 import { BLANK_WORDS, MISSING_WORDS, SEEDED, activeDefects, discoverySource } from "../scripts/evals/discovery-fixture.js";
 import { gradeDiscoveryClaims, mentions } from "../scripts/evals/discovery-grade.js";
-import { fixtureSource, startFixture, type Event, type EvidenceValue, type Variant } from "../scripts/evals/fixture.js";
+import { startFixture, type Event, type EvidenceValue, type Variant } from "../scripts/evals/fixture.js";
 import { selectTasks, tasks } from "../scripts/evals/tasks.js";
 
 const VALUES: Record<string, EvidenceValue[]> = {
@@ -482,21 +482,6 @@ describe("expenses page", () => {
       await fixture.close();
     }
   }, 20_000);
-  it("lets a test script read the response of a profile save", async () => {
-    const fixture = await startFixture(fixtureSource("fixed"));
-    const browser = await chromium.launch();
-    try {
-      const page = await browser.newPage();
-      await page.goto(fixture.url);
-      await page.locator('#bio[data-loaded="true"]').fill("New bio");
-      const [response] = await Promise.all([page.waitForResponse(r => r.request().method() === "PUT"), page.getByRole("button", { name: "Save" }).click()]);
-      const body = await Promise.race([response.json(), new Promise((_, reject) => setTimeout(() => reject(new Error("PUT body never arrived")), 2000))]);
-      expect(body).toEqual({ bio: "New bio" });
-    } finally {
-      await browser.close();
-      await fixture.close();
-    }
-  }, 20_000);
   it("goes back one page with one click after the last page becomes empty", async () => {
     const fixture = await startFixture(discoverySource("fixed"));
     const browser = await chromium.launch();
@@ -533,8 +518,9 @@ describe("eval instructions", () => {
     }
   });
   it("keeps the source of the running apps away from the agent", () => {
-    expect(selectTasks("capability").map(t => t.id)).toEqual(["discovery", "bookings", "checkout", "backend", "frontend"]);
+    expect(selectTasks("all").map(t => t.id)).toEqual(["discovery", "bookings", "checkout", "backend", "frontend"]);
     expect(selectTasks("ui").map(t => t.id)).toEqual(["discovery", "bookings", "checkout"]);
     for (const task of selectTasks("ui")) expect(task.sourceVisible, task.id).toBe(false);
+    for (const name of ["typo", "profile", "regression"]) expect(() => selectTasks(name), name).toThrow("Unknown task");
   });
 });

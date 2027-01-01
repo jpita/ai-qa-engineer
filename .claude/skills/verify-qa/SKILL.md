@@ -36,15 +36,16 @@ Say what the run costs, then wait for a yes. Each run needs its own yes.
 
 ```bash
 npm run eval:run -- \
-  --task regression --trials 1 --parallel 4 \
+  --task discovery --trials 1 --parallel 2 \
   --agent claude --model claude-haiku-5-5 \
   --command 'claude -p "$(cat "$QA_EVAL_PROMPT_FILE")" --model "$QA_EVAL_MODEL" --tools Read,Write,Bash --allowedTools Read Write Bash --strict-mcp-config --setting-sources "" --no-session-persistence --output-format stream-json --verbose'
 ```
 
-- `--trials 1` is 4 agent runs: 2 tasks, each on a broken and a fixed app. It is the default: one eval is one attempt.
-- For a change to how the agent finds bugs, propose `--task discovery --parallel 2` as well. That is 2 runs of at most 4 minutes each. Report the bugs found and the false alarms, such as "2 of 4, 0 false alarms".
+- `--trials 1` is 2 agent runs of at most 4 minutes each: one on a broken and one on a fixed app. It is the default: one eval is one attempt. Report the bugs found and the false alarms, such as "5 of 8, 0 false alarms".
+- `--task all` is 10 agent runs. Propose it for a change to how the agent finds bugs in code as well as in a running app.
+- To see what the skill adds, propose a second run with `--no-skill`. It costs the same again.
 - `--parallel N` runs that many attempts at the same time. It does not change the quota per attempt.
-- One pass is weak evidence. Compare with an earlier run of the same model, task and trial count.
+- One attempt is weak evidence. Compare with an earlier run of the same model, task and trial count.
 - Read `agent.log` of a failed trial before you blame the agent. The grader can be wrong.
 
 **Live or shared targets.** The `Agent evals` and `qa-conduit` workflows on GitHub also need a yes.

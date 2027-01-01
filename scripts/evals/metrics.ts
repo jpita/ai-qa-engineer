@@ -1,8 +1,6 @@
-export type Suite = "regression" | "capability";
 export interface ScoredTrial {
   task: string;
   variant: string;
-  suite: Suite;
   passed: boolean;
   execution: { exitCode: number | null; timedOut: boolean };
 }
@@ -34,44 +32,40 @@ export function summarizeReliability(rows: ScoredTrial[], trials: number) {
   }
   const states = [...groups.values()].map(group => {
     const passed = group.filter(row => row.passed).length;
-    return { task: group[0]!.task, variant: group[0]!.variant, suite: group[0]!.suite, passed, total: group.length,
+    return { task: group[0]!.task, variant: group[0]!.variant, passed, total: group.length,
       passRate: passed / group.length, ...passRates(passed, group.length, k) };
   });
-  const suites = (["regression", "capability"] as const).flatMap(suite => {
-    const selected = states.filter(state => state.suite === suite);
-    if (!selected.length) return [];
-    const mean = (pick: (state: typeof states[number]) => number) => selected.reduce((sum, state) => sum + pick(state), 0) / selected.length;
-    return [{ suite, passRate: mean(s => s.passRate), passAtK: mean(s => s.passAtK), passHatK: mean(s => s.passHatK) }];
-  });
-  return { k, states, suites };
+  const mean = (pick: (state: typeof states[number]) => number) => states.reduce((sum, state) => sum + pick(state), 0) / states.length;
+  return { k, states, average: { passRate: mean(s => s.passRate), passAtK: mean(s => s.passAtK), passHatK: mean(s => s.passHatK) } };
 }
 
 export interface BugTrial {
   checks: Record<string, boolean>;
   metrics?: Record<string, unknown>;
+  execution: { timedOut: boolean };
 }
 
-// The main result of the capability tasks: the planted bugs that the agent found and
-// the bugs that it reported but that are not there. Undefined when none of them ran.
-// An attempt without a valid report has no false alarms either, so it is counted apart.
+// The main result: the planted bugs that the agent found and the bugs that it reported but
+// that are not there. Undefined when no task ran. Two kinds of attempt are counted apart,
+// because their low numbers say little: one without valid findings, and one that stopped
+// before it was done. The bugs that the second kind saved before that still count.
 export function countBugs(rows: BugTrial[]) {
   const scored = rows.filter(row => row.metrics);
   if (!scored.length) return undefined;
   const sum = (count: (metrics: Record<string, unknown>) => number) => scored.reduce((total, row) => total + count(row.metrics!), 0);
   return {
     planted: sum(m => m.defects as number), found: sum(m => (m.found as string[]).length), falseAlarms: sum(m => (m.falseAlarms as string[]).length),
-    withoutReport: scored.filter(row => !row.checks.resultSchema || !row.checks.findingsSchema).length,
+    withoutReport: scored.filter(row => !row.checks.findingsSchema).length,
+    unfinished: scored.filter(row => row.checks.findingsSchema && (row.execution.timedOut || !row.checks.resultSchema)).length,
   };
 }
 
 export const bugLine = (bugs: NonNullable<ReturnType<typeof countBugs>>) =>
-  `found ${bugs.found} of ${bugs.planted} planted bugs, ${bugs.falseAlarms} false alarm${bugs.falseAlarms === 1 ? "" : "s"}${bugs.withoutReport ? `, ${bugs.withoutReport} without a valid report` : ""}`;
+  `found ${bugs.found} of ${bugs.planted} planted bugs, ${bugs.falseAlarms} false alarm${bugs.falseAlarms === 1 ? "" : "s"}${bugs.withoutReport ? `, ${bugs.withoutReport} without a valid report` : ""}${bugs.unfinished ? `, ${bugs.unfinished} stopped before the end` : ""}`;
 
-// Regression tasks must hold. Capability tasks are a target to climb towards, so
-// a miss there is a score, not a broken build. An agent that never ran is an error.
+// A missed bug is a score, not a broken build. An agent that never ran is an error.
 export function runFailed(rows: ScoredTrial[], demo: boolean): boolean {
   if (!rows.length) return true;
   if (demo) return rows.some(row => !row.passed);
-  return rows.some(row => row.suite === "regression" && !row.passed)
-    || rows.every(row => row.execution.exitCode !== 0 && !row.execution.timedOut);
+  return rows.every(row => row.execution.exitCode !== 0 && !row.execution.timedOut);
 }

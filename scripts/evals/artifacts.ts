@@ -2,15 +2,21 @@ import { readFile, realpath } from "node:fs/promises";
 import { resolve, sep } from "node:path";
 import { z } from "zod";
 
+// Each file is read on its own. An agent that was stopped at the time limit has findings and
+// no result, and its findings still count.
+export async function readReports(directory: string) {
+  const errors: string[] = [];
+  const read = async (name: string): Promise<unknown> => {
+    try { return JSON.parse(await readFile(resolve(directory, name), "utf8")); } catch (e) { errors.push(String(e)); }
+  };
+  const [result, findings] = [await read("result.json"), await read("findings.json")];
+  return { result, findings, error: errors.length ? errors.join("\n") : null };
+}
+
 // Shared artifact checks; each task independently checks its claims and evidence.
 export async function gradeArtifacts(directory: string, evaluate: (result: unknown, findings: unknown) => Record<string, boolean>) {
-  let result: unknown;
-  let findings: unknown;
-  let error: string | null = null;
-  try {
-    result = JSON.parse(await readFile(resolve(directory, "result.json"), "utf8"));
-    findings = JSON.parse(await readFile(resolve(directory, "findings.json"), "utf8"));
-  } catch (e) { error = String(e); }
+  const { result, findings, error: unread } = await readReports(directory);
+  let error = unread;
   const checks = { ...evaluate(result, findings), screenshot: false };
   const parsed = z.object({ screenshot: z.string().min(1) }).safeParse(result);
   if (parsed.success) {
