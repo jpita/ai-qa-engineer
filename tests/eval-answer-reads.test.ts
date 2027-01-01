@@ -79,9 +79,9 @@ describe("answer reads in the agent log", () => {
   });
 
   it("flags text that names an answer file, such as a script or a note", () => {
-    const script = `import { readFileSync } from "node:fs";\nconsole.log(readFileSync("${repo}/scripts/evals/discovery-schedule.ts", "utf8"));`;
+    const script = `import { readFileSync } from "node:fs";\nconsole.log(readFileSync("${repo}/scripts/evals/discovery-grade.ts", "utf8"));`;
     expect(check(call("Write", { file_path: `${trial}/peek.mjs`, content: script })).reads)
-      .toEqual([{ group: "evalCode", path: `${repo}/scripts/evals/discovery-schedule.ts`, tool: "Write" }]);
+      .toEqual([{ group: "evalCode", path: `${repo}/scripts/evals/discovery-grade.ts`, tool: "Write" }]);
     expect(paths(call("Write", { file_path: `${trial}/notes.json`, content: `{"note":"I did not open ${repo}/scripts/evals."}` })))
       .toEqual([`evalCode ${repo}/scripts/evals`]);
   });
