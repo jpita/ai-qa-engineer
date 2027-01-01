@@ -7,6 +7,7 @@ The app, or the code of one, is the fixture. The QA agent is what we grade. All 
 | `discovery` | Eight requirements for an expenses app | All eight are broken, each by one planted defect |
 | `bookings` | Eight requirements for a room booking app | All eight are broken, each by one planted defect |
 | `checkout` | Eight requirements for a shop checkout | All eight are broken, each by one planted defect |
+| `studio` | None: a studio app with six screens and a short product description | 12 planted defects |
 | `backend` | Eight requirements for the server code of a library | All eight are broken, each by one planted defect |
 | `frontend` | Eight requirements for the page code of a library | All eight are broken, each by one planted defect |
 
@@ -14,11 +15,11 @@ The tasks are split by what the agent gets, so that a low score shows which skil
 
 | Area | Tasks | The agent gets | It looks for |
 | --- | --- | --- | --- |
-| `ui` | `discovery`, `bookings`, `checkout` | The running app and the requirements, no source | Anything that breaks a requirement when you use the app |
+| `ui` | `discovery`, `bookings`, `checkout`, `studio` | The running app and the requirements (`studio`: only a description), no source | Anything that breaks a requirement, or that contradicts the app itself, when you use the app |
 | `backend` | `backend` | One file of server code and the requirements, no running app | Logic, data, access and timing defects |
 | `frontend` | `frontend` | One file of page code and the requirements, no running app | Display, form and state defects |
 
-The agent gets the requirements, but not the number of defects. It must find them itself. A missed defect is a score, so it does not fail the run.
+The agent gets the requirements, except in `studio`, but never the number of defects. It must find them itself. A missed defect is a score, so it does not fail the run.
 
 The instructions never say what a broken app does wrong.
 
@@ -34,7 +35,7 @@ npm run eval:demo
 
 Requires the normal repo dependencies and Playwright Chromium (`npx playwright install chromium` if missing). No external app is needed. Open the `report.html` path printed at the end. Each row links to the agent-format verdict, screenshot, recorded requests, and individual grading checks.
 
-This runs a scripted Playwright reference against both states of all five tasks: 10 trials, all expected to pass. A 100% result means the fixture and graders accept the known-good tester; it is **not** a model benchmark result. The report links to sibling evidence files, so keep the whole run folder when sharing it.
+This runs a scripted Playwright reference against both states of all six tasks: 12 trials, all expected to pass. A 100% result means the fixture and graders accept the known-good tester; it is **not** a model benchmark result. The report links to sibling evidence files, so keep the whole run folder when sharing it.
 
 ## Select a task
 
@@ -44,7 +45,7 @@ npm run eval:demo -- --task ui
 npm run eval:demo -- --task all --trials 3
 ```
 
-The default is `all`. One eval is one attempt by one agent, and that is the default: one fresh run per selected task and state, so 10 trials for `all` or two for a single task.
+The default is `all`. One eval is one attempt by one agent, and that is the default: one fresh run per selected task and state, so 12 trials for `all` or two for a single task.
 
 The runner generates only the selected implementation in a fresh temporary working folder, with a fresh app instance for every trial. The agent receives the requirements and the QA skill. For the `ui` tasks it also receives the URL, and for `backend` and `frontend` only the code. It is not told whether the app is broken or fixed. Broken/fixed order alternates across attempts. Both implementations live in the same repo revision; separate branches are unnecessary.
 
@@ -84,7 +85,7 @@ Other CLIs use the same task and output contract via `--command`. They must supp
 | `--command 'COMMAND'` | Noninteractive shell command, run from each fresh trial folder; required outside demo mode. |
 | `--trials N` | Attempts **per task per state**, from 1 to 20; default 1. Total = `selected tasks × 2 × N`. |
 | `--no-skill` | Leave `SKILL.md` out of the prompt. See [Does the skill help?](#does-the-skill-help) Cannot be combined with `--demo`. |
-| `--timeout SECONDS` | Positive time limit for each agent command. The default comes from the task: 240 for the `ui` tasks, 180 for the others. Does not limit the scripted demo. |
+| `--timeout SECONDS` | Positive time limit for each agent command. The default comes from the task: 300 for `studio`, 240 for the other `ui` tasks, 180 for the code reviews. Does not limit the scripted demo. |
 | `--parallel N` | Trials that run at the same time, from 1 to 20; default 1. The GitHub workflow uses 6. Each trial keeps its own folder, app and port, but they share the computer, so agent times can be longer. The model quota per trial does not change. |
 
 ### Does the skill help?
@@ -101,10 +102,10 @@ Each agent writes `result.json`, `findings.json` and a screenshot directly in it
 
 | Task | Additional result fields | Screenshot |
 | --- | --- | --- |
-| `discovery`, `bookings`, `checkout` | None | `evidence.png` |
+| `discovery`, `bookings`, `checkout`, `studio` | None | `evidence.png` |
 | `backend`, `frontend` | None | None: `result.json` has no `screenshot` field |
 
-`findings.json` follows the [skill's findings format](../SKILL.md), and the task text spells out its fields. A fixed app requires `{"findings":[]}`. Each finding also has a `requirement` field with the ID of the requirement it breaks, such as `R1`, and gives the exact input, the exact value the app showed and the exact value it should have shown.
+`findings.json` follows the [skill's findings format](../SKILL.md), and the task text spells out its fields. A fixed app requires `{"findings":[]}`. Each finding, except in `studio`, also has a `requirement` field with the ID of the requirement it breaks, such as `R1`, and gives the exact input, the exact value the app showed and the exact value it should have shown.
 
 The agent is told to write `findings.json` with an empty list first, and again after each defect it confirms. If it hits the time limit, the defects in that file still count, and the result says `1 stopped before the end`. Such an attempt does not pass, and its low number can mean "slow" and not "missed".
 
@@ -182,6 +183,34 @@ In the first comparison, Sonnet 5.6 and Opus 5.6 found every defect of `discover
 Bookings R6 and R8 and checkout R7 are defects of the page: the server sends the right values and the screen shows others. An agent that checks the API and not the screen misses them. The script of the page is visible to anyone who opens the app, so an agent can also find these three by reading it.
 
 A request marks a defect when that defect changes the outcome next to the other defects of the app. As in `discovery`, a finding must cite values of the agent's own browser requests. The values are next to each `compare` call in the fixtures. In the first run (`v1` with four of the eight defects on, medium effort, one attempt each), Sonnet 5.6 and Opus 5.6 found 4 of 4 on both tasks with no false alarm. No run of `v2` with all eight exists yet.
+
+### No list of rules: studio
+
+`studio` is a bigger app: time, clients, projects, invoices and reports. The agent gets a short product description and no requirements. It must find out what is wrong from what the screens say, from screens that disagree and from plain arithmetic. A broken app has all 12 defects on:
+
+| Defect | What is wrong |
+| --- | --- |
+| `non-billable` | A new invoice also charges hours that are marked as not billable |
+| `deleted-draft` | Hours of a deleted draft stay invoiced |
+| `old-rate` | A new rate changes invoices that were already sent |
+| `payments` | A second payment replaces the first one |
+| `month-end` | The monthly report leaves out the last day of the month |
+| `csv` | The CSV file does not quote a note that holds a comma |
+| `clock-hours` | Hours entered as 1:30 are stored as 1.30 |
+| `filter-page` | A filter keeps the page number, so the list can be empty |
+| `amount-order` | Invoices sorted by total are in the order of text |
+| `invoice-number` | A new invoice can get a number that is in use |
+| `cancel-edit` | Cancel keeps the changed client in the list |
+| `week-start` | Hours this week also counts the Sunday before |
+
+A finding has no requirement ID, so word patterns in `studio-grade.ts` decide which defect it is about. A finding counts for one defect at most. The defect counts as found when the app also recorded a request that could show it. `grade.json` lists the match of each finding as `matches`.
+
+Known limits:
+
+- Read `matches` and the false alarms before you trust the score. A known defect in unusual words counts as a false alarm, and so does a real flaw of the app that nobody planted.
+- The check does not compare the values in a finding with the values of the app.
+- On the fixed app a pass needs requests that could show at least 6 of the 12 defects, and no findings.
+- No real agent has run this task yet.
 
 ### Code review: backend and frontend
 
@@ -305,7 +334,7 @@ Two more known bugs are debatable, so missing them does not lower the score. Mat
 | Workflow | Starts | Uses a model |
 | --- | --- | --- |
 | [`ci.yml`](../.github/workflows/ci.yml) | Every pull request and push to `main` | No: types, unit tests and the scripted demo |
-| [`qa-evals.yml`](../.github/workflows/qa-evals.yml) | By hand. Run a task after you change `SKILL.md` | Yes: by default 2 trials for each task, 6 for `ui`, 10 for `all`, up to 6 at the same time |
+| [`qa-evals.yml`](../.github/workflows/qa-evals.yml) | By hand. Run a task after you change `SKILL.md` | Yes: by default 2 trials for each task, 8 for `ui`, 12 for `all`, up to 6 at the same time |
 | [`qa-conduit.yml`](../.github/workflows/qa-conduit.yml) | By hand | Yes: one full QA pass |
 
 ## Files
@@ -317,6 +346,7 @@ Two more known bugs are debatable, so missing them does not lower the score. Mat
 - `scripts/evals/bookings-fixture.ts`, `checkout-fixture.ts`: the harder apps, their requirements and defects.
 - `scripts/evals/seeded-server.ts`: the server code that these two apps share.
 - `scripts/evals/bookings-reference.ts`, `checkout-reference.ts`, `seeded-reference.ts`: scripted checks of both apps.
+- `scripts/evals/studio-fixture.ts`, `studio-grade.ts`, `studio-reference.ts`: the app without a list of rules, its grader and its scripted check.
 - `scripts/evals/backend-fixture.ts`, `frontend-fixture.ts`: the code to review, with the right and the wrong version of each part.
 - `scripts/evals/review-source.ts`, `review-grade.ts`: build the code of a variant, and grade the findings by requirement and line.
 - `scripts/evals/conduit-known.ts`, `conduit-grade.ts`: known Conduit bugs and the full-pass scorer.
@@ -331,6 +361,7 @@ Two more known bugs are debatable, so missing them does not lower the score. Mat
 - `tests/eval-run.test.ts`: the prompt with and without the skill, and an agent that is stopped at the time limit.
 - `tests/eval-discovery.test.ts`, `tests/eval-conduit.test.ts`, `tests/eval-metrics.test.ts`: discovery fixture and grader, Conduit matching, bugs found and reliability numbers.
 - `tests/eval-seeded-apps.test.ts`: every defect of the harder apps, and a plain walk that shows none.
+- `tests/eval-studio.test.ts`: every defect of the studio app, and which wordings match which defect.
 - `tests/eval-review.test.ts`: runs the code of both reviews with each defect, and tests their grader.
 - `tests/eval-timing.test.ts`: verifies timing aggregates and absent-group handling.
 - `tests/eval-answer-reads.test.ts`: which tool calls count as a read of the answers.

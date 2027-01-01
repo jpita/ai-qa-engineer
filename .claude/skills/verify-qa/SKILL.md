@@ -42,7 +42,7 @@ npm run eval:run -- \
 ```
 
 - `--trials 1` is 2 agent runs of at most 4 minutes each: one on a broken and one on a fixed app. It is the default: one eval is one attempt. Report the bugs found and the false alarms, such as "5 of 8, 0 false alarms".
-- `--task all` is 10 agent runs. Propose it for a change to how the agent finds bugs in code as well as in a running app.
+- `--task all` is 12 agent runs. Propose it for a change to how the agent finds bugs in code as well as in a running app.
 - To see what the skill adds, propose a second run with `--no-skill`. It costs the same again.
 - `--parallel N` runs that many attempts at the same time. It does not change the quota per attempt.
 - One attempt is weak evidence. Compare with an earlier run of the same model, task and trial count.

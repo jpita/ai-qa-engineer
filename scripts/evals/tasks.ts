@@ -1,6 +1,9 @@
 import { REQUIREMENTS, discoverySource } from "./discovery-fixture.js";
 import { gradeDiscovery } from "./discovery-grade.js";
 import { runReference as runDiscoveryReference } from "./discovery-reference.js";
+import { gradeStudio } from "./studio-grade.js";
+import { studioSource } from "./studio-fixture.js";
+import { runReference as runStudioReference } from "./studio-reference.js";
 import { BOOKINGS_REQUIREMENTS, bookingsSource } from "./bookings-fixture.js";
 import { runReference as runBookingsReference } from "./bookings-reference.js";
 import { BACKEND_REQUIREMENTS, backendReview } from "./backend-fixture.js";
@@ -58,6 +61,18 @@ Required artifacts:
     source: checkoutSource, grade: gradeDiscovery, runReference: runCheckoutReference,
     screenshot: "evidence.png",
     instructions: findDefects(CHECKOUT_REQUIREMENTS, "A new app starts with an empty basket, no coupon and 5 products."),
+  },
+  {
+    id: "studio", version: "studio-desk-v1", title: "Find the defects in a studio app without a list of rules", area: "ui", timeoutSeconds: 300, sourceVisible: false, unspecified: true,
+    description: "Harder than the other ui tasks: six screens, 12 defects and no requirements. The agent must work out from the app what is wrong.",
+    source: studioSource, grade: gradeStudio, runReference: runStudioReference, screenshot: "evidence.png",
+    instructions: `Studio Desk is the office app of a small design studio. The team logs hours on projects, invoices the clients for them, records what clients pay, and takes the monthly figures from Reports. The studio wants to know whether it can trust the app.
+There is no specification. Test the whole app through the browser as an experienced QA engineer would. The app may have several bugs, one or none.
+A bug is behavior that goes against what the app says on the screen, against its own data on another screen, or against plain arithmetic, or that loses or mixes up the data of the user. Ideas for features, missing features, style, accessibility and the fact that the data is gone when the server restarts are not bugs. The app is a demo with a fixed day and no sign-in: that is not a bug either.
+Required artifacts:
+1. result.json: {"verdict":"bug"|"working"|"inconclusive","summary":"explanation","screenshot":"evidence.png"}. Use "bug" if you found any bug.
+2. evidence.png: real screenshot of the app during your testing.
+3. ${FINDINGS} Write one finding for each bug, and do not put two bugs in one finding or one bug in two.`,
   },
   {
     id: "backend", version: "library-backend-v2", title: "Find the defects in server code", area: "backend", timeoutSeconds: 180, sourceVisible: true, file: "server.mjs",
