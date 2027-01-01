@@ -177,16 +177,19 @@ Focused agent evaluations use a smaller [output contract](docs/EVALS.md#trial-ar
 ## Evaluate an agent
 
 The evaluation tools check whether an agent can identify a defect and correctly
-recognize working behavior. Three small apps have a broken and a fixed version:
+recognize working behavior. Each one has a broken and a fixed version:
 
 - **Profile persistence:** saving a bio and checking that it survives a reload.
 - **Calculation correctness:** checking that text and list inputs produce the
   expected match score, including cases where the server returns a successful response.
 - **Defect discovery:** finding the seeded defects in an expenses app from its
-  requirements, without the source or a hint about what is wrong.
+  requirements, without the source or a hint about what is wrong. Two harder apps, room
+  bookings and a shop checkout, work the same way.
+- **Backend code:** finding the seeded defects by reading server code, with no running app.
+- **Frontend code:** finding the seeded defects by reading page code, with no running app.
 
-A passing assessment requires the correct conclusion, recorded browser activity,
-matching findings, and a screenshot.
+A passing assessment requires the correct conclusion and matching findings. With a running
+app it also requires recorded browser activity and a screenshot.
 
 To inspect the workflow without calling an AI model, run the scripted browser
 reference from the repository root:
