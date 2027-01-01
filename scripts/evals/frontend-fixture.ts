@@ -245,8 +245,8 @@ load();
 `;
 
 // The page around the code. The agent gets it in the task text, and the unit tests run the code in it.
-export const FRONTEND_HTML = `<form id="search"><input id="text" aria-label="Text"><button>Search</button></form>
-<select id="filter" aria-label="Filter"><option value="all">All</option><option value="late">Late</option></select>
+export const FRONTEND_HTML = `<form id="search"><input id="text" aria-label="Text" autocomplete="off"><button>Search</button></form>
+<select id="filter" aria-label="Filter" autocomplete="off"><option value="all">All</option><option value="late">Late</option></select>
 <label><input id="refresh" type="checkbox"> Refresh every 30 seconds</label>
 <p id="message" role="status"></p>
 <ul id="loans"></ul>

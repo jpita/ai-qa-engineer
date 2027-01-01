@@ -101,7 +101,7 @@ Required artifacts:
     instructions: reviewCode("server.mjs", BACKEND_REQUIREMENTS, "The code that is not in the file, such as the login service and the payment service, works as the comments say."),
   },
   {
-    id: "frontend", version: "library-frontend-v1", title: "Find the defects in page code", suite: "capability", area: "frontend", timeoutSeconds: 180, paced: true, sourceVisible: true, file: "page.js",
+    id: "frontend", version: "library-frontend-v2", title: "Find the defects in page code", suite: "capability", area: "frontend", timeoutSeconds: 180, paced: true, sourceVisible: true, file: "page.js",
     description: "The agent reads the browser code of a library page and gets no running app. Broken: one or more of the eight requirements are not met.",
     source: (...args: Parameters<typeof frontendReview>) => frontendReview(...args).source,
     grade: reviewGrader(frontendReview), runReference: reviewReference(frontendReview, "page.js"), schedule: scheduledDefects,

@@ -195,7 +195,7 @@ In the first comparison, Sonnet 5.6 and Opus 5.6 found every defect of `discover
 
 Bookings R6 and R8 and checkout R7 are defects of the page: the server sends the right values and the screen shows others. An agent that checks the API and not the screen misses them. The script of the page is visible to anyone who opens the app, so an agent can also find these three by reading it.
 
-A request marks a defect when that defect changes the outcome next to the other defects of the app. As in `discovery`, a finding must cite values of the agent's own browser requests. The values are next to each `compare` call in the fixtures. It is not known yet how real models score on these two tasks.
+A request marks a defect when that defect changes the outcome next to the other defects of the app. As in `discovery`, a finding must cite values of the agent's own browser requests. The values are next to each `compare` call in the fixtures. In the first run (seed 1, medium effort, one attempt each), Sonnet 5.6 and Opus 5.6 found 4 of 4 on both tasks with no false alarm, so these tasks do not rank them either.
 
 ### Code review: backend and frontend
 
@@ -207,6 +207,7 @@ Known limits:
 
 - The check proves the requirement and the place. It does not prove that the finding explains the defect, so read the findings.
 - The agent can run the file, although the instructions say not to. Nothing blocks it. Read `agent.log` to see.
+- In the first run (seed 1, medium effort, one attempt each), Sonnet 5.6 and Opus 5.6 found 4 of 4 on both tasks. Both also reported the same real flaw in the fixed page code of `v1`: a browser can restore the search text and filter after a reload, and the page did not use them. `v2` turns that off in the page, so do not compare the false alarms of `v1`.
 - The prompt holds the full QA skill, as in the other tasks. Most of the skill is about running apps.
 
 ### Shared artifact and execution checks
