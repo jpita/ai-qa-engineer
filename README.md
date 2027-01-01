@@ -182,6 +182,8 @@ recognize working behavior. Each one has a broken and a fixed version:
 - **Defect discovery:** finding the seeded defects in an expenses app from its
   requirements, without the source or a hint about what is wrong. Two harder apps, room
   bookings and a shop checkout, work the same way.
+- **Discovery without requirements:** finding 12 seeded defects in a studio app with six
+  screens, from a short product description only.
 - **Backend code:** finding the seeded defects by reading server code, with no running app.
 - **Frontend code:** finding the seeded defects by reading page code, with no running app.
 
@@ -204,8 +206,8 @@ evidence. This checks the evaluation tools; it does not measure an AI model.
 | Score a full QA pass against known bugs | [Conduit scoring](docs/EVALS.md#score-a-full-qa-pass-on-conduit) |
 | Inspect scores, evidence, and timings | [Local reports](docs/EVALS.md#timings-in-the-report) |
 
-One eval is one attempt by one agent. The report shows how many of the 8 planted
-bugs it found and how many false alarms it raised. The tasks do not score report quality or the generated test code.
+One eval is one attempt by one agent. The report shows how many of the planted
+bugs it found (8 in most tasks, 12 in `studio`) and how many false alarms it raised. The tasks do not score report quality or the generated test code.
 Add `--no-skill` to see what the agent does [without the QA skill](docs/EVALS.md#does-the-skill-help).
 
 ## Documentation

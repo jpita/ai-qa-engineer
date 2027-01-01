@@ -518,8 +518,8 @@ describe("eval instructions", () => {
     }
   });
   it("keeps the source of the running apps away from the agent", () => {
-    expect(selectTasks("all").map(t => t.id)).toEqual(["discovery", "bookings", "checkout", "backend", "frontend"]);
-    expect(selectTasks("ui").map(t => t.id)).toEqual(["discovery", "bookings", "checkout"]);
+    expect(selectTasks("all").map(t => t.id)).toEqual(["discovery", "bookings", "checkout", "studio", "backend", "frontend"]);
+    expect(selectTasks("ui").map(t => t.id)).toEqual(["discovery", "bookings", "checkout", "studio"]);
     for (const task of selectTasks("ui")) expect(task.sourceVisible, task.id).toBe(false);
     for (const name of ["typo", "profile", "regression"]) expect(() => selectTasks(name), name).toThrow("Unknown task");
   });
